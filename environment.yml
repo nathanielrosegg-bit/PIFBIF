@@ -12,3 +12,5 @@ dependencies:
   - pydantic
   - pyyaml
   - pytest
+  # sitecustomize.py's HADDOCK3 clustfcc patch uses numpy at runtime
+  - numpy
