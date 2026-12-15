@@ -1,0 +1,17 @@
+name: mmseqs2
+version: '18'
+kind: analysis
+description: 'MMseqs2: ultra-fast protein sequence search, alignment and clustering.'
+
+conda_env: mmseqs2
+command: mmseqs
+requires_gpu: false
+min_storage_gb: 0.1
+default: false
+
+install:
+  type: download
+  url: https://mmseqs.com/latest/mmseqs-linux-avx2.tar.gz
+  binary: mmseqs
+  size_gb: 0.1
+  notes: 'Static AVX2 binary from mmseqs.com; the flow copies mmseqs into the env bin/.'

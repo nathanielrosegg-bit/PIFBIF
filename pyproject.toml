@@ -1,0 +1,64 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pifbif"
+version = "0.1.0"
+description = "Protein Intelligence For Bioinformatics - HPC-native protein knowledge aggregation and annotation framework"
+readme = "README.md"
+requires-python = ">=3.11"
+authors = [{ name = "PIFBIF developers" }]
+dependencies = [
+    "requests>=2.31",
+    "typer>=0.12",
+    "pydantic>=2.7",
+    "pyyaml>=6.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0", "ruff>=0.11"]
+
+[project.scripts]
+pifbif = "pifbif.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["pifbif*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+# Vendored third-party code (cloned plugin sources) is not ours to lint.
+exclude = [
+    "**/source/",
+    "cache/",
+    "exports/",
+    ".planning/",
+    "sitecustomize.py",  # patched at import time; keep formatting free
+]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = [
+    "E",   # pycodestyle errors
+    "W",   # pycodestyle warnings
+    "F",   # pyflakes (unused imports, undefined names, ...)
+    "I",   # import ordering
+    "B",   # flake8-bugbear (real bug patterns)
+    "UP",  # pyupgrade (modern syntax)
+]
+ignore = [
+    "E501",  # line length: wrapped by hand where it helps readability
+    "B008",  # function calls in argument defaults (typer Option/Argument)
+    "B905",  # non-annotated *args/**kwargs in a few CLI shims
+    "UP007", # X | None already used; keep Optional where it reads better
+    "UP042", # class Foo(str, Enum) is the standard string-enum pattern
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Test functions take a parameter named after an imported pytest fixture
+# (e.g. ``isolated_dirs``); that shadows the import by design, not a bug.
+"tests/**" = ["F811"]

@@ -1,0 +1,16 @@
+name: deeptmhmm
+version: '1.0'
+kind: heavy
+description: 'DeepTMHMM 1.0: transmembrane topology prediction (deep learning; replaces TMHMM 2.0).'
+conda_env: deeptmhmm
+command: deeptmhmm
+requires_gpu: true
+min_storage_gb: 8.0
+default: false
+install:
+  type: download
+  url: file:///home/gamma/projects/PIFBIF/cache/downloads/deeptmhmm/DeepTMHMM-Academic-License-v1.0.zip
+  env_file: deeptmhmm.yaml
+  entry: predict.py
+  size_gb: 8.0
+  notes: DTU academic source distribution (predict.py + bundled ESM1b backbone + 5 CV models); env uses modern torch (the pinned torch 1.5.0+cu92 cannot run on CUDA 12); the shim runs predict.py from the source root.

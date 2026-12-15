@@ -1,0 +1,16 @@
+name: emboss
+version: '7.0'
+kind: analysis
+description: 'EMBOSS: European Molecular Biology Open Software Suite.'
+conda_env: emboss
+command: embossversion
+requires_gpu: false
+min_storage_gb: 2.0
+default: false
+install:
+  type: conda
+  url: http://emboss.open-bio.org/
+  packages: [emboss]
+  channels: [bioconda, conda-forge]
+  size_gb: 2.0
+  notes: EMBOSS suite (bioconda); this build has no `emboss` launcher, individual apps (pepstats, water, needle, ...) live in the env bin/.

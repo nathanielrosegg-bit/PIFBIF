@@ -1,0 +1,16 @@
+name: chimerax
+version: '1.12'
+kind: analysis
+description: 'ChimeraX: molecular modeling, visualization and analysis (UCSF RBVI).'
+conda_env: chimerax
+command: chimerax
+requires_gpu: false
+min_storage_gb: 1.0
+default: false
+install:
+  type: download
+  url: file:///home/gamma/projects/PIFBIF/cache/downloads/chimerax/ucsf-chimerax_1.12ubuntu24.04_amd64.deb
+  entry: bin/ChimeraX
+  python: '3.11'
+  size_gb: 0.5
+  notes: 'Official 1.12 Ubuntu 24.04 .deb (license-gated download: POST accept + signed redirect; md5 verified against the release manifest). Payload unpacked with dpkg-deb, no system install. Self-contained app tree (bundled python 3.11) in source/; shim execs bin/ChimeraX. PyPI ChimeraX is library-only (Linux wheel yanked); git HEAD is a dev branch requiring python >=3.14.'

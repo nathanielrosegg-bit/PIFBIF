@@ -1,0 +1,15 @@
+name: signalp6
+version: '6.0'
+kind: heavy
+description: 'SignalP 6.0: signal peptide presence, position, type (predicted).'
+conda_env: signalp6
+command: signalp6
+requires_gpu: false
+min_storage_gb: 3.0
+default: true
+install:
+  type: download
+  url: file:///home/gamma/projects/PIFBIF/cache/downloads/signalp6/signalp-6.0i.fast.tar.gz
+  python: '3.10'
+  size_gb: 3.0
+  notes: 'DTU fast source distribution (code + distilled model); pip install -e. The model must be copied from models/ to signalp/model_weights/ (the archive ships it in models/, the code expects signalp/model_weights/). numpy pinned <2 in the env (torch 1.13.1 is incompatible with numpy 2.x). Runs on CPU (verified); GPU recommended for throughput.'

@@ -1,0 +1,322 @@
+.\" Manual page for PIFBIF (pifbif.1)
+.\" Generate formatted output:  man ./pifbif.1
+.TH PIFBIF 1 "2026-11-13" "PIFBIF 0.1.0" "User Commands"
+.SH NAME
+pifbif \- Protein Intelligence For Bioinformatics
+.SH SYNOPSIS
+.B pifbif
+.I COMMAND
+.RI [ ARGS ]
+.br
+.B pifbif
+.B \-\-help
+.SH DESCRIPTION
+.B PIFBIF
+is an HPC\-native protein knowledge aggregation and annotation framework.
+It resolves a query (UniProt accession, gene name, organism, proteome, or a
+local FASTA file) into complete, machine\-readable
+.B ProteinRecord
+objects by unifying many sources (UniProt, InterPro, Pfam, STRING, KEGG,
+BRENDA, SignalP, EffectorP, ...) with local analyses and heavy predictors
+(BOLTZ2, PPLM, HADDOCK3), and exports the results in user\-chosen formats.
+.PP
+All internal traffic is confined to
+.IR cache/ ;
+all user\-facing outputs go to
+.IR exports/ .
+Heavy work (GPU or >25 GB storage) is run through plugins and pipelines via
+.BR "pifbif run" .
+.SH COMMANDS
+.TP
+.B gather
+.B pifbif gather
+.I QUERY
+.RI [ \-\-organism\  ORGANISM ]
+.RI [ \-\-limit\  N ]
+.RI [ \-\-plugins\  NAME ]...
+.RI [ \-\-exclude\  NAME ]...
+.RI [ \-\-formats\  SPEC ]
+Resolve
+.I QUERY
+(a UniProt accession, gene name, or FASTA file path) into complete protein
+knowledge records: sources + analyses + exports.
+.I \-\-organism
+takes an NCBI taxon id or scientific name (for gene queries);
+.I \-\-limit
+caps the number of records (default 3, 0 = all);
+.I \-\-plugins
+/
+.I \-\-exclude
+restrict or skip plugins;
+.I \-\-formats
+is a comma\-separated export list (default
+.IR json,md,fasta,csv ).
+Prints a batch id when the query yields multiple records; run batch
+pipelines with
+.BR "pifbif run <pipeline> <batch_id>" .
+.TP
+.B benchmark-gather
+.B pifbif benchmark-gather
+.RI [ \-\-n-bm5\  N ]
+.RI [ \-\-n-effector-pairs\  N ]
+.RI [ \-\-eff\-all ]
+.RI [ \-\-min\-len\  N ]
+.RI [ \-\-max\-len\  N ]
+.RI [ \-\-validation ]
+Download the BM5 + DFVF datasets, select entries, and write a benchmark
+batch (default 25 BM5 complexes + 20 fungal plant\-pathogen effector pairs,
+lengths 50\-400 aa).
+.B \-\-eff\-all
+selects ALL same\-organism effector pairs (no caps);
+.B \-\-validation
+builds the effector\-host validation batch (known complexes) instead.
+Run the batch with
+.BR "pifbif run pipeline_benchmark <batch_id>" .
+.TP
+.B effector-gather
+.B pifbif effector-gather
+.I INPUT_DIR
+Build an Effector_scanner1 batch from a folder containing two FASTA files:
+.I effectors.fasta
+(the query set) and
+.I genome.fasta
+(the target set).
+Run with
+.BR "pifbif run Effector_scanner1 <batch_id>" .
+.TP
+.B show
+.B pifbif show
+.I RECORD_ID
+.RI [ \-\-full ]
+Print a cached record summary (add
+.B \-\-full
+for the complete JSON record).
+.TP
+.B export
+.B pifbif export
+.I RECORD_ID
+.RI [ \-\-formats\  SPEC ]
+Re\-export a cached record to
+.IR exports/ .
+.TP
+.B db-stage
+.B pifbif db-stage
+.RI [ \-\-dest\  DIR ]
+.RI [ \-\-source\  DIR ]
+.RI [ \-\-db\  BASENAME ]...
+Stage HHblits database(s) (a3m + hhm + cs219 ffdata/ffindex files) into
+.I \-\-dest
+for fast local access. Idempotent: re\-running is a no\-op when the staged
+files are intact. Default destination is
+.IR /dev/shm/uniref30 .
+Prints the database prefixes to use as the
+.I msa_dbs
+plugin setting (or
+.BR PIFBIF_UNIREF30 ).
+.TP
+.B msa-precompute
+.B pifbif msa-precompute
+.RI ( \-\-batch\  BATCH_ID
+|
+.BI \-\-fasta " FILE"
+)
+.RI [ \-\-db\  PREFIX ]...
+.RI [ \-\-uniref30\  PREFIX ]
+.RI [ \-\-n\-cpu\  N ]
+.RI [ \-\-parallel\  N ]
+.RI [ \-\-max\-cores\  N ]
+.RI [ \-\-timeout\  S ]
+Precompute HHblits MSAs into the per\-protein MSA cache
+.RI ( cache/msa/ )
+for every sequence in a batch's cached records or a FASTA file, so BOLTZ2
+and PPLM\-Contact start from a warm cache. Databases given with
+.B \-\-db
+are all searched in one run and override
+.BR \-\-uniref30 .
+Defaults: 8 cores per search, 4 parallel searches, 16\-core cap, 3600 s
+timeout per search.
+.TP
+.B worker-exec
+.B pifbif worker-exec
+.RI [ PAYLOAD ]
+.RI [ \-\-check ]
+Run one fleet item (an adapter step or an MSA search) on THIS machine.
+Invoked by the fleet control node \- locally or over SSH. The item payload
+is a JSON file; results are written as
+.I io.json
+to the item's workdir.
+.B \-\-check
+prints the local capability report as JSON.
+.TP
+.B fleet-check
+.B pifbif fleet-check
+Preflight: verify every configured fleet worker is ready (reachability,
+conda envs, staged databases, cores/GPUs, load). Exits non\-zero if any
+worker is not ready \- run this before a distributed run.
+.TP
+.B plugins
+.B pifbif plugins
+.RI [ list\  | \ info\  NAME\  | \ new\  NAME\  | \ install\  NAME\  [ \-\-quiet ]
+.RI "| " uninstall\  NAME\  [ \-\-purge ]
+]
+Manage plugins. Bare
+.B pifbif plugins
+lists all discovered plugins with install status;
+.B info
+shows one plugin's manifest (kind, conda env, command, GPU/storage
+requirements, install recipe);
+.B new
+scaffolds a new plugin from the template;
+.B install
+installs an external plugin into its conda env;
+.B uninstall
+removes it (add
+.B \-\-purge
+to also delete the clone and downloads).
+.TP
+.B pipelines
+.B pifbif pipelines
+List pipeline definitions
+.RI ( pipelines/*.yaml )
+with their steps.
+.TP
+.B run
+.B pifbif run
+.I NAME
+.RI [ RECORD_ID | BATCH_ID ]
+.RI [ \-\-set\  KEY=VALUE ]...
+Run a pipeline (e.g.\&
+.IR pipeline1 ,
+.IR pipeline_benchmark ,
+.IR Effector_scanner1 ),
+a single installed plugin, or a chain, on a record id \- or, for batch
+pipelines, on a batch id printed by
+.BR gather / benchmark-gather / effector-gather .
+Each
+.B \-\-set
+override is repeatable and applies to pipeline steps and adapter\-based
+plugin settings. Failed artifacts are quarantined to a failures directory.
+.TP
+.B version
+.B pifbif version
+Show the PIFBIF version.
+.SH SETTINGS
+Settings resolve highest precedence first:
+(1)
+.B \-\-set key=value
+on the CLI;
+(2) pipeline step
+.I settings:
+in
+.IR pipelines/<name>.yaml ;
+(3) the per\-machine user file
+.IR PIFBIF_ROOT/.pifbif.yaml ;
+(4) the plugin's
+.IR pifbif/plugins/<name>/adapter.yaml " defaults;"
+(5) the external tool's own defaults.
+.PP
+The user settings file contains only
+.B plugins.<name>
+mappings, e.g.:
+.PP
+.nf
+.RS
+plugins:
+  boltz2:
+    devices: cuda
+    recycling_steps: 5
+.RE
+.fi
+.PP
+The merged settings of every step are recorded in its
+.IR io.json ,
+so any run is reproducible from its workdir alone.
+.SH ENVIRONMENT
+.TP
+.B PIFBIF_ROOT
+Project root (default: the directory containing the
+.I pifbif/
+package). The user settings file is
+.IR $PIFBIF_ROOT/.pifbif.yaml .
+.TP
+.B PIFBIF_CACHE_DIR
+Override the internal cache directory (default
+.IR $PIFBIF_ROOT/cache ).
+.TP
+.B PIFBIF_EXPORTS_DIR
+Override the exports directory (default
+.IR $PIFBIF_ROOT/exports ).
+.TP
+.B PIFBIF_UNIREF30
+Default HHblits database prefix (printed by
+.BR "pifbif db-stage" ).
+.TP
+.B PIFBIF_USER_AGENT
+HTTP User\-Agent string (default
+.IR "PIFBIF/0.1 (conda)" ).
+.TP
+.B PIFBIF_HTTP_TIMEOUT
+Request timeout in seconds (default 30).
+.TP
+.B PIFBIF_HTTP_RETRIES
+Number of HTTP retries (default 2).
+.TP
+.B PIFBIF_HTTP_MIN_INTERVAL
+Minimum interval between requests in seconds (default 0.25).
+.TP
+.B PIFBIF_NO_CACHE
+If set, disables the HTTP response cache.
+.TP
+.B PIFBIF_BRENDA_TOKEN
+BRENDA API token, if available.
+.SH FILES
+.TP
+.I $PIFBIF_ROOT/cache/
+Internal, machine\-readable state: cached records
+.RI ( cache/records/ ),
+batch manifests
+.RI ( cache/records/batches/ ),
+the MSA cache
+.RI ( cache/msa/ ),
+and per\-item workdirs under
+.IR cache/work/ .
+.TP
+.I $PIFBIF_ROOT/exports/
+All user\-facing outputs, one directory per record or batch.
+.TP
+.I $PIFBIF_ROOT/.pifbif.yaml
+Per\-machine user settings (gitignored).
+.TP
+.I $PIFBIF_ROOT/pipelines/*.yaml
+Pipeline definitions.
+.SH EXIT STATUS
+0 on success; non\-zero when a command fails (e.g.\& unknown record or
+batch, pipeline failure, a fleet worker not ready).
+.SH SEE ALSO
+Project documentation in the PIFBIF checkout:
+.IR README.md ,
+.IR AGENTS.md ,
+.IR docs/architecture.md ,
+.IR docs/settings.md ,
+.IR docs/fleet-runbook.md ,
+.IR docs/pifbif-benchmark-run.md ,
+and
+.IR docs/plugin_template.md .
+The conda\-only deployment is described in
+.I environment.yml
+and
+.IR install_instructions.md .
+.PP
+Standalone scoring utilities (not part of the CLI): the PIFBIF
+.IR scripts/
+directory contains
+.IR capri_score.py " (CAPRI scoring vs a reference),"
+.IR ppi_scan.py " (PPLM_PPI scan driver), and"
+.IR cofold_compare.py " (A/B/C co\-fold comparison)."
+.SH AUTHOR
+PIFBIF developers.
+.SH BUGS
+Report issues to the PIFBIF maintainers; see AGENTS.md for contribution
+conventions (run
+.B pytest tests/
+before committing).

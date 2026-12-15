@@ -1,0 +1,51 @@
+# Universal adapter config for boltz2 (pifbif/adapter.py).
+#
+# Runs:  boltz predict <input_dir>/protein.yaml --out_dir <output_dir>
+#        --accelerator <setting:accelerator> --devices <setting:devices>
+#        --recycling_steps <setting:recycling_steps>
+#        --output_format <setting:output_format>
+#
+# ``--devices`` is an INTEGER device count; the accelerator TYPE is
+# ``--accelerator`` (gpu|cpu|tpu). ``--output_format pdb`` so the top model
+# is a .pdb that HADDOCK3 can consume directly.
+#
+# Settings precedence: --set > pipeline step settings > PIFBIF_ROOT/.pifbif.yaml
+# (plugins.boltz2) > the defaults below.
+
+binary: boltz
+args:
+  - predict
+  - "{input_dir}/protein.yaml"
+  - --out_dir
+  - "{output_dir}"
+  - --accelerator
+  - "{setting:accelerator}"
+  - --devices
+  - "{setting:devices}"
+  - --recycling_steps
+  - "{setting:recycling_steps}"
+  - --output_format
+  - "{setting:output_format}"
+defaults:
+  accelerator: gpu
+  devices: 1
+  recycling_steps: 3
+  output_format: pdb
+  # Subprocess ceiling (seconds); 0 = no timeout. A hung BOLTZ2 job should
+  # fail the entry (and the batch continues) rather than block forever.
+  timeout: 3600
+inputs:
+  # ``value`` type: not materialized to a file, so ``{{input:sequence}}`` in
+  # the template renders the raw sequence string (boltz's parse_fasta would
+  # reject the adapter's ``>sequence`` FASTA header anyway).
+  - name: sequence
+    type: value
+    default: record.sequence.seq
+renders:
+  - template: templates/protein.yaml.tmpl
+    dest: "{input_dir}/protein.yaml"
+outputs:
+  auto: true
+  named:
+    - name: predicted_structure
+      glob: "{output_dir}/**/*_model_0.pdb"

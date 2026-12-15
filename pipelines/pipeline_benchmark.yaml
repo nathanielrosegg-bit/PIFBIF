@@ -1,0 +1,52 @@
+# pipeline_benchmark — PIFBIF benchmark pipeline (batch).
+#
+# Operates on a benchmark *batch* (records written by
+# `pifbif benchmark-gather`, which downloads BM5-clean + DFVF, selects 25
+# BM5 complexes and 20 fungal plant-pathogen effector pairs, and writes
+# cache/records/batches/benchmark_<ts>.json). The single step,
+# ``benchmark_chain``, is an in-process orchestrator that drives the heavy
+# tools (PPLM, BOLTZ2, HADDOCK3) as subprocesses:
+#
+#   BM5 track (per complex):
+#     1. BOLTZ2 monomer prediction (both monomers, from the unbound PDB
+#        sequences) scored vs the ground-truth unbound PDBs (C-alpha RMSD
+#        + TM-score)
+#     2. PPLM-Contact on the unbound receptor + ligand
+#     3. HADDOCK3 x3 conditions:
+#          blind      — no restraints
+#          restrained — PPLM-Contact restraints (contact_prob_cutoff)
+#          oracle     — BM5 true-interface ambig.tbl
+#        each scored against the bound reference by HADDOCK3 caprieval
+#        (DockQ / iRMSD / lRMSD / Fnat -> capri_ss.tsv)
+#     4. predicted interface contacts scored vs target.contacts5 (F1)
+#
+#   Effector track (per pair, sequences only — the production target system):
+#     0. PPLM all-pairs PPI scan over the 20 pairs (one GPU job)
+#     1. BOLTZ2 monomer A + monomer B
+#     2. PPLM-Contact on the two monomer PDBs
+#     3. HADDOCK3 (restrained by the predicted contacts; no reference)
+#
+# Run:  pifbif run pipeline_benchmark <batch_id>
+#       (batch_id is printed by `pifbif benchmark-gather`)
+#
+# The run is resumable: BOLTZ2 reuses existing models, PPLM-Contact is
+# idempotent, and a HADDOCK3 condition is skipped when its scores (BM5) or
+# top models (effector) already exist. Per-entry failures are isolated.
+#
+# SETTINGS — where they live (highest precedence first):
+#   1. --set k=v            per run, on the CLI
+#   2. step ``settings:``   per pipeline, in this file
+#   3. .pifbif.yaml         per machine, plugins.benchmark_chain.<k>
+#   4. orchestrator defaults (pifbif/plugins/benchmark_chain/__init__.py)
+#
+# Useful overrides, e.g.::
+#
+#     pifbif run pipeline_benchmark <batch_id> \
+#         --set sampling=100 --set nemsteps=100 --set ncores=16 \
+#         --set bm5_conditions=blind,oracle
+
+name: pipeline_benchmark
+description: PIFBIF benchmark — 25 BM5 complexes (blind/restrained/oracle docking + caprieval + contact F1) and 20 fungal effector pairs (PPI + BOLTZ2 + PPLM-Contact + HADDOCK3)
+batch: true
+steps:
+  - plugin: benchmark_chain

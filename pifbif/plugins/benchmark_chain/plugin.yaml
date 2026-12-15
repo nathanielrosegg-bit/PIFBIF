@@ -1,0 +1,24 @@
+# PIFBIF plugin manifest: benchmark_chain (in-process orchestrator).
+#
+# The single step of the batch pipeline `pipeline_benchmark`. It drives the
+# heavy tools as subprocesses (PPLM PPI batch, PPLM-Contact, BOLTZ2, HADDOCK3
+# via the universal adapter) over the whole record batch (ctx.records),
+# where each record's flags["benchmark"] describes one benchmark entry:
+#
+#   * bm5 track      — BM5 docking complex: PPLM-Contact, then HADDOCK3
+#                      blind / restrained / oracle, scored by caprieval
+#                      against the bound reference + contact F1 vs
+#                      target.contacts5.
+#   * effector track — fungal plant-pathogen effector pair: PPI score,
+#                      BOLTZ2 monomers, PPLM-Contact, HADDOCK3 (restrained).
+#
+# Per-stage logs: cache/work/batch_<batch_id>/benchmark/logs/<entry>/<stage>.log
+# Exports:        exports/<batch_id>/benchmark/ (manifest.json + summary.md)
+# See pifbif/plugins/benchmark_chain/__init__.py for the stage layout and
+# the tunable settings.
+
+name: benchmark_chain
+version: '0.1.0'
+kind: heavy
+description: 'Benchmark orchestrator (25 BM5 docking complexes + 20 fungal effector pairs; per-stage logs, caprieval scoring, resumable).'
+module: pifbif.plugins.benchmark_chain

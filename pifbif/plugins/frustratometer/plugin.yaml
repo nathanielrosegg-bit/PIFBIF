@@ -1,0 +1,16 @@
+name: frustratometer
+version: '1.0'
+kind: analysis
+description: 'Frustratometer: protein energy-landscape frustration analysis (ProDy-based Python library; conda-forge build of the frustratometeR method).'
+conda_env: frustratometer
+command: python
+requires_gpu: false
+min_storage_gb: 1.0
+default: false
+install:
+  type: conda
+  url: https://github.com/proteinphysiologylab/frustratometeR
+  packages: [frustratometer, 'setuptools<78']
+  channels: [conda-forge, bioconda]
+  size_gb: 1.0
+  notes: 'Python library (no CLI; a wrapper script is needed for Level 2). setuptools<78 required because prody imports pkg_resources, which setuptools >=78 no longer bundles.'

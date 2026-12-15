@@ -1,0 +1,39 @@
+# PIFBIF plugin manifest: PPLM (protein-protein interaction likelihood +
+# interface contact prediction).
+#
+# External plugin: runs in the PPLM conda env (python 3.9, torch, fair_esm).
+# The PPLM repo lives in pifbif/plugins/pplm/source/PPLM (git clone of
+# https://github.com/junliu621/PPLM.git, weights included).
+#
+# Two entry points (driven by the ppi_chain pipeline plugin, not by a
+# standalone adapter):
+#   run_pplm-ppi.py      seqA.fasta seqB.fasta [--gpu_id N]  -> score on stdout
+#   run_pplm-contact.py  pdbA pdbB output_folder [--n_cpu N] [--gpu_id N]
+#                        -> predicted contact txt + pkl in output_folder
+#
+# PPLM-Contact additionally needs HH-suite (hhblits) and the UniRef30
+# ffindex database; the machine-specific paths live in
+# source/PPLM/pplm_contact/config.py.
+
+name: pplm
+version: '1.0.0'
+kind: heavy            # source | analysis | export | heavy
+description: 'PPI likelihood (PPLM) and interface contact prediction (PPLM-Contact).'
+
+# --- external plugin (subprocess) ------------------------------------------
+conda_env: pplm       # canonical name; this machine overrides to PPLM in .pifbif.yaml
+command: python       # entry scripts under source/PPLM/ (see ppi_chain plugin)
+requires_gpu: true
+min_storage_gb: 10
+default: false            # run by default in `pifbif gather`?
+
+# --- install spec: how `pifbif plugins install pplm` provisions it -----
+# Provisioning is best-effort (never fatal); the install marker
+# pifbif/plugins/pplm/installed.json is always written.
+install:
+  type: git
+  url: https://github.com/junliu621/PPLM.git
+  ref: main
+  python: '3.9'
+  size_gb: 10
+  notes: 'Weights must be present in source/PPLM/weights/ (pplm_t33_650M.pt, ppi_models.pkl, pplm_contact_models.pkl). PPLM-Contact additionally needs hhblits + UniRef30 ffindex database; see source/PPLM/pplm_contact/config.py for machine-specific paths.'

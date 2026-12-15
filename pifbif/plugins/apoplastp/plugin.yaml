@@ -1,0 +1,15 @@
+name: apoplastp
+version: '1.0'
+kind: heavy
+description: 'ApoplastP: apoplast localization prediction for effectors and plant proteins.'
+conda_env: apoplastp
+command: apoplastp
+requires_gpu: false
+min_storage_gb: 4.0
+default: false
+install:
+  type: git
+  url: https://github.com/JanaSperschneider/ApoplastP
+  entry: Scripts/ApoplastP.py
+  size_gb: 1.0
+  notes: 'Python 3 (>= 1.0.2), stdlib + BioPython; shim execs python Scripts/ApoplastP.py. Bundled weka-3-8-1.zip must be unzipped and EMBOSS-6.5.7 built from the bundled source (./configure --prefix=$PWD && make && make install in Scripts/EMBOSS-6.5.7) so Scripts/EMBOSS-6.5.7/emboss/pepstats exists; java required (openjdk in the env). CPU-only (Weka). CLI: apoplastp -i <fasta>.'

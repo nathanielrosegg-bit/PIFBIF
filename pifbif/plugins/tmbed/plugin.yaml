@@ -1,0 +1,14 @@
+name: tmbed
+version: '1.0'
+kind: heavy
+description: 'TMbed: transmembrane protein prediction (alpha-helical + beta-barrel) via protein language models.'
+conda_env: tmbed
+command: python -m tmbed
+requires_gpu: true
+min_storage_gb: 4.0
+default: false
+install:
+  type: git
+  url: https://github.com/BernhoferM/TMbed
+  size_gb: 2.0
+  notes: Python (ProtT5 embeddings); pip-installable from the clone.

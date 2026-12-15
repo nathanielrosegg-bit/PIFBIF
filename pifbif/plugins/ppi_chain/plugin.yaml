@@ -1,0 +1,13 @@
+# PIFBIF plugin manifest: ppi_chain (in-process orchestrator).
+#
+# The single step of the batch pipeline `pipeline1`. It drives the heavy
+# tools as subprocesses (PPLM PPI batch, PPLM-Contact, BOLTZ2, HADDOCK3 via
+# the universal adapter) over the whole record batch (ctx.records).
+# See pifbif/plugins/ppi_chain/__init__.py for the stage layout and the
+# tunable settings.
+
+name: ppi_chain
+version: '0.1.0'
+kind: heavy
+description: 'PPI-driven structure pipeline orchestrator (PPLM allxall -> PPLM-Contact + BOLTZ2 -> HADDOCK3).'
+module: pifbif.plugins.ppi_chain

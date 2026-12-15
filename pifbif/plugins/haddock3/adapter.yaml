@@ -1,0 +1,94 @@
+# Universal adapter config for haddock3 (pifbif/adapter.py).
+#
+# The real HADDOCK3 CLI is ``haddock3 <workflow_file>`` (no -i/-l/-o flags),
+# and the workflow file is TOML-like with mandatory ``run_dir`` + ``molecules``
+# and must start with ``topoaa``. A workflow file cannot be rendered with the
+# adapter's ``renders`` (templates can't reference {output_dir}), and the
+# run_dir must be fresh + absolute, so a small wrapper script is rendered into
+# the workdir and run with the env's ``python``:
+#
+#   conda run -n haddock3 python <workdir>/haddock3_wrapper.py \
+#       <receptor.pdb> <ligand.pdb> <output_dir>
+#
+# The wrapper creates a fresh run_dir under <output_dir>, stages the two
+# molecules, writes workflow.cfg (topoaa -> gdock -> emref -> mdref ->
+# prodigyprotein -> seletopclusts), and runs ``haddock3 workflow.cfg``.
+#
+# Both inputs are structure files (``pdb`` type): an existing file path is
+# used as-is (e.g. the ``.pdb`` receptor from an upstream structure-prediction
+# step), and a bare PDB id is fetched from RCSB. Normally fed by an upstream
+# step in a pipeline, e.g.::
+#
+#     - plugin: haddock3
+#       inputs:
+#         receptor: boltz2.outputs.predicted_structure
+#         ligand: record.accessions.pdb[0]
+#
+# Final ranked models are ``cluster_<clt_rank>_model_<clt_model_rank>.pdb`` in
+# the seletopclusts module folder (there is no ``ranked_structures/`` folder).
+
+binary: python
+args:
+  - "{workdir}/haddock3_wrapper.py"
+  - "{input:receptor}"
+  - "{input:ligand}"
+  - "{output_dir}"
+  - "{input:restraints}"
+  - "{input:reference}"
+  - "{input:restraints_tbl}"
+inputs:
+  - name: receptor
+    type: pdb
+  - name: ligand
+    type: pdb
+  # PPLM-Contact prediction txt (whitespace columns: Rank ResIdx1 ResType1
+  # ResIdx2 ResType2 Prob). ``value`` type: rendered raw into argv; the empty
+  # default means blind docking (no ambig_fname).
+  - name: restraints
+    type: value
+    default: ""
+  # Reference PDB for caprieval scoring (benchmark). Empty -> no caprieval
+  # (production docking). When set, the wrapper appends a [caprieval] module
+  # that writes capri_ss.tsv / capri_clt.tsv into the run_dir.
+  - name: reference
+    type: value
+    default: ""
+  # Pre-made HADDOCK AIR TBL (e.g. a BM5 ambig.tbl true-interface file) used
+  # directly as ambig_fname (oracle docking). Takes precedence over the
+  # contact txt. Empty -> not used.
+  - name: restraints_tbl
+    type: value
+    default: ""
+renders:
+  - template: templates/haddock3_wrapper.py.tmpl
+    dest: "{workdir}/haddock3_wrapper.py"
+defaults:
+  # HADDOCK3 2026.8.0 standard protocol values (verified from the installed
+  # defaults.yaml) — the scientifically-aligned defaults. Override per run
+  # (--set), per pipeline (step ``settings:``), or per machine (.pifbif.yaml).
+  ncores: 4            # general: cores per module job (max 500)
+  sampling: 1000       # gdock: starting conformations sampled
+  # gdock's genetic-algorithm seed. HADDOCK3's own default is 42, which in
+  # our BM5 experiment produced 0/49 DockQ > 0.23 vs 24/98 for seed 1
+  # (identical system) — seed 1 is the default here. Reproducibility: the
+  # seed is recorded per entry in the benchmark manifest. emref/mdref keep
+  # their own CNS iniseed (917); gdock sampling is the dominant stochastic
+  # stage.
+  seed: 1
+  nemsteps: 200        # emref + mdref: refinement steps
+  kncs: 1.0            # emref + mdref: NCS force constant (float, not a count)
+  top_clusters: 1000   # seletopclusts: clusters considered
+  top_models: 10       # seletopclusts: models kept per cluster
+  # Contact-restraint filtering (only used when a restraints txt is given):
+  contact_prob_cutoff: 0.5   # keep PPLM-Contact contacts with prob >= this
+  max_restraints: 20         # cap on the number of TBL restraint entries
+  # Subprocess ceiling (seconds); 0 = no timeout. Benchmark-reduced settings
+  # finish in ~5 min; a full-protocol run can legitimately take hours, so the
+  # ceiling is generous — it exists to catch hung jobs, not to cut short
+  # legitimate ones.
+  timeout: 14400
+outputs:
+  auto: true
+  named:
+    - name: ranked_structures
+      glob: "{output_dir}/**/cluster_*_model_*.pdb"

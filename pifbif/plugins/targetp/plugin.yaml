@@ -1,0 +1,15 @@
+name: targetp
+version: '2.0'
+kind: analysis
+description: 'TargetP 2.0: targeting peptide prediction (SP / mTP / cTP / lTP).'
+conda_env: targetp
+command: targetp
+requires_gpu: false
+min_storage_gb: 0.5
+default: false
+install:
+  type: git
+  url: https://github.com/JJAlmagro/TargetP-2.0
+  entry: TargetP-2.0/bin/targetp
+  size_gb: 1.0
+  notes: 'Precompiled binary ships via git-lfs (557 MB tarball); the flow pulls LFS objects after the clone and the tarball must be unpacked at the source root (tar -xzf targetp-2.0.Linux/targetp-2.0.Linux.tar.gz) to give TargetP-2.0/{bin,lib}. The binary resolves its bundled TensorFlow via RUNPATH $ORIGIN/../lib; the shim execs TargetP-2.0/bin/targetp. CLI: targetp -fasta <file> [-stdout]. The repo python code is training/testing only (TF 1.7).'

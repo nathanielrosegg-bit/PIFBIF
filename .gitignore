@@ -1,0 +1,14 @@
+# internal, machine-readable state (never committed)
+cache/
+exports/
+pifbif/plugins/*/installed.json
+
+# per-user settings (machine-local, not version-controlled)
+.pifbif.yaml
+
+# python
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+*.egg-info/

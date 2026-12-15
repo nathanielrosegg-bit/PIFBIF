@@ -1,0 +1,14 @@
+name: surfmap
+version: '2.2.1'
+kind: analysis
+description: 'SURFMAP: 2D projection of protein surface features.'
+conda_env: surfmap
+command: surfmap
+requires_gpu: false
+min_storage_gb: 1.0
+default: false
+install:
+  type: git
+  url: https://github.com/i2bc/SURFMAP
+  size_gb: 0.5
+  notes: 'Python package (pip install -e from the clone); console script surfmap. Local runs need R + APBS + MSMS (pip install surfmap[local], not installed); --docker mode dispatches to the pre-built Docker image (docker CLI required). No CMake build needed.'

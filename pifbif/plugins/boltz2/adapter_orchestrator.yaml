@@ -1,0 +1,38 @@
+# Universal adapter config for boltz2 — orchestrator variant (pifbif/adapter.py).
+#
+# Used by the heavy-chain orchestrators (ppi_chain, benchmark_chain,
+# effector_scanner) via adapter.run_step(config_path=...). They write
+# protein.yaml themselves (MSA-cache logic, single- or dual-chain), so this
+# config has no inputs and no renders — it only runs the binary and captures
+# the outputs (io.json provenance, failure quarantine).
+#
+# Layout: the orchestrator's out_dir is the adapter workdir; protein.yaml is
+# written to {workdir}/protein.yaml and boltz writes its results directly
+# under {workdir} (boltz_results_<stem>/predictions/<stem>/...).
+
+binary: boltz
+args:
+  - predict
+  - "{workdir}/protein.yaml"
+  - --out_dir
+  - "{workdir}"
+  - --accelerator
+  - "{setting:accelerator}"
+  - --devices
+  - "{setting:devices}"
+  - --recycling_steps
+  - "{setting:recycling_steps}"
+  - --output_format
+  - "{setting:output_format}"
+defaults:
+  accelerator: gpu
+  devices: 1
+  recycling_steps: 3
+  output_format: pdb
+  # Subprocess ceiling (seconds); 0 = no timeout.
+  timeout: 3600
+outputs:
+  auto: true
+  named:
+    - name: predicted_structure
+      glob: "{workdir}/**/*_model_0.pdb"

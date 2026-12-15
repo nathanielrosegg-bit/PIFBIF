@@ -1,0 +1,37 @@
+# PIFBIF plugin manifest template.
+#
+# Scaffold a new plugin with:  pifbif plugins new <name>
+# (this copies the template to pifbif/plugins/<name>/plugin.yaml with
+# haddock3 replaced). Then edit the values below.
+#
+# A manifest with `command:` + `conda_env:` becomes an ExternalPlugin
+# (run as a subprocess via `conda run -n <env> <command>`). A manifest with
+# `module:` runs in-process (the module must expose a BasePlugin subclass
+# whose `name` matches the manifest name). Unknown keys are preserved in
+# `extra` and never break loading.
+
+name: haddock3
+version: '0.1.0'
+kind: heavy            # source | analysis | export | heavy
+description: 'Fine tune docking confirmation using parameters.'
+
+# --- external plugin (subprocess) ------------------------------------------
+conda_env: haddock3       # conda env the plugin runs in (required for external)
+command: haddock3         # entry command, e.g. "python -m myplugin"
+requires_gpu: false
+min_storage_gb: 1
+default: false            # run by default in `pifbif gather`?
+
+# --- install spec: how `pifbif plugins install haddock3` provisions it -----
+# Provisioning is best-effort (never fatal); the install marker
+# pifbif/plugins/haddock3/installed.json is always written.
+install:
+  # type: git | conda | download | manual | pip
+  type: pip
+  # pip: create the env (packages / env_file / minimal python) and
+  #      `pip install` the `pip` requirements — no source download
+  python: '3.10'
+  pip:
+    - haddock3
+  size_gb: 1
+  notes: 'Installed from PyPI into the conda env (no source clone).'

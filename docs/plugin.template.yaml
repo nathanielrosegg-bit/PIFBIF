@@ -1,0 +1,55 @@
+# PIFBIF plugin manifest template.
+#
+# Scaffold a new plugin with:  pifbif plugins new <name>
+# (this copies the template to pifbif/plugins/<name>/plugin.yaml with
+# __NAME__ replaced). Then edit the values below.
+#
+# A manifest with `command:` + `conda_env:` becomes an ExternalPlugin
+# (run as a subprocess via `conda run -n <env> <command>`). A manifest with
+# `module:` runs in-process (the module must expose a BasePlugin subclass
+# whose `name` matches the manifest name). Unknown keys are preserved in
+# `extra` and never break loading.
+
+name: __NAME__
+version: '0.1.0'
+kind: analysis            # source | analysis | export | heavy
+description: 'One-line description of what this plugin does.'
+
+# --- external plugin (subprocess) ------------------------------------------
+conda_env: __NAME__       # conda env the plugin runs in (required for external)
+command: __NAME__         # entry command, e.g. "python -m myplugin"
+requires_gpu: false
+min_storage_gb: 0.5
+default: false            # run by default in `pifbif gather`?
+
+# --- install spec: how `pifbif plugins install __NAME__` provisions it -----
+# Provisioning is best-effort (never fatal); the install marker
+# pifbif/plugins/__NAME__/installed.json is always written.
+install:
+  # type: git | conda | download | manual | pip
+  type: git
+  # git: clone into pifbif/plugins/__NAME__/source/
+  url: https://github.com/owner/repo
+  ref: main               # branch or tag (optional)
+  env_file: environment.yml   # env file in the plugin dir or inside the clone (optional)
+  python: '3.11'          # python version for the minimal env (optional)
+  # pip: [mydist]         # pip requirements installed into the env (any type;
+  #                        # for the git type replaces `pip install -e <clone>`)
+  # entry: run.py         # script-based repo: expose source/<entry> as a <name> shim (optional)
+  # conda: create the env from packages + channels
+  # packages:
+  #   - mypackage
+  # channels:
+  #   - bioconda
+  #   - conda-forge
+  # pip type: create the env (packages / env_file / minimal python) and
+  #           `pip install` the `pip` requirements — no source download
+  #           (e.g. haddock3 from PyPI)
+  # download: fetch url into cache/downloads/__NAME__/ and copy `binary` into the env
+  # url: https://example.com/mytool-1.0.tar.gz
+  # binary: mytool
+  # manual: the user provisions the artifact (e.g. into pifbif/plugins/__NAME__/source/);
+  #         we create the env and, when present, expose `entry` / `binary`
+  # url: https://example.com/download-page
+  size_gb: 0.5
+  notes: 'Anything the installer (or a human) should know.'

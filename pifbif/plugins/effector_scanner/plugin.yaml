@@ -1,0 +1,23 @@
+# PIFBIF plugin manifest: effector_scanner (in-process orchestrator).
+#
+# The single step of the batch pipeline `Effector_scanner1`. It drives the
+# heavy tools as subprocesses (PPLM PPI batch, BOLTZ2, PPLM-Contact,
+# HADDOCK3 via the universal adapter) over the whole record batch
+# (ctx.records), where each record's flags["effector_scanner"] describes
+# one input protein (role "effector" or "genome"):
+#
+#   1. PPLM PPI scan: every effector x every genome protein
+#   2. keep pairs with PPI score > ppi_threshold (default 0.95)
+#   3. per kept pair: BOLTZ2 monomers, PPLM-Contact, HADDOCK3 (restrained)
+#   4. outputs to <input_dir>/output/ (manifest.json + summary.md + data)
+#
+# Per-stage logs: cache/work/batch_<batch_id>/effector_scanner/logs/<pair>/
+# Outputs:        <input_dir>/output/ (per the user's request for this pipeline)
+# See pifbif/plugins/effector_scanner/__init__.py for the stage layout and
+# the tunable settings.
+
+name: effector_scanner
+version: '0.1.0'
+kind: heavy
+description: 'Effector-vs-genome scanner: PPLM PPI scan (effectors x genome) -> BOLTZ2 monomers -> PPLM-Contact -> HADDOCK3 (restrained); outputs to <input_dir>/output/.'
+module: pifbif.plugins.effector_scanner

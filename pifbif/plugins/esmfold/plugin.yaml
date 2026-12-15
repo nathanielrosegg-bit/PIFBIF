@@ -1,0 +1,18 @@
+name: esmfold
+version: '1.0.0'
+kind: heavy
+description: 'ESMFold: single-sequence 3D structure prediction (ESM-2 + folding trunk).'
+
+conda_env: esmfold
+command: esm-fold
+requires_gpu: true
+min_storage_gb: 15
+default: false
+
+install:
+  type: git
+  url: https://github.com/facebookresearch/esm.git
+  ref: main
+  env_file: environment.yml   # bundled at the repo root; used via conda env create -f
+  size_gb: 15
+  notes: 'ESMFold CLI (esm-fold). Env is built from the repo environment.yml, then pip install -e; ESM-2 weights download on first run.'

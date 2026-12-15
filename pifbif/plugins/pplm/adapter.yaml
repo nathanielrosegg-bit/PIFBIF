@@ -1,0 +1,50 @@
+# Universal adapter config for PPLM-Contact (pifbif/adapter.py).
+#
+# Runs:  python <script> <monA.pdb> <monB.pdb> <output_folder>
+#        --n_cpu <setting:n_cpu> --gpu_id <setting:gpu_id>
+#
+# Used by the heavy-chain orchestrators via adapter.run_step. The contact
+# script derives every workspace filename from the PDB *stems* (target1 =
+# monA, target2 = monB) and from the output_folder basename, so the monomer
+# PDBs are materialized under the fixed stems monA/monB and the workspace is
+# the adapter workdir itself:
+#
+#   <workdir>/monA.a3m  <workdir>/monB.a3m          (cached HHblits MSAs,
+#                                                   staged by the caller —
+#                                                   the script skips HHblits
+#                                                   when they exist)
+#   <workdir>/<basename>.pred_contact.txt          (the contact prediction)
+#
+# PIFBIF_UNIREF30 (a local UniRef30 ffindex prefix) is injected by the caller
+# via run_step(extra_env=...); pplm_contact/config.py reads it with a Lustre
+# fallback.
+
+binary: python
+args:
+  - "{input:script}"
+  - "{input:monA}"
+  - "{input:monB}"
+  - "{workdir}"
+  - --n_cpu
+  - "{setting:n_cpu}"
+  - --gpu_id
+  - "{setting:gpu_id}"
+inputs:
+  - name: script
+    type: value
+  - name: monA
+    type: pdb
+  - name: monB
+    type: pdb
+defaults:
+  n_cpu: 4
+  gpu_id: "0"
+  # Subprocess ceiling (seconds); 0 = no timeout. PPLM-Contact with a cached
+  # MSA runs in minutes; without one (fresh HHblits vs the 220 GB DB) it can
+  # take hours — 2 h covers the realistic range.
+  timeout: 7200
+outputs:
+  auto: true
+  named:
+    - name: contact_txt
+      glob: "{workdir}/*.pred_contact.txt"

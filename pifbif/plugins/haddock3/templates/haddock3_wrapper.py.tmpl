@@ -1,0 +1,354 @@
+#!/usr/bin/env python
+"""HADDOCK3 wrapper rendered by the PIFBIF adapter (do not edit).
+
+Usage (invoked by the adapter, not by hand):
+
+    conda run -n haddock3 python haddock3_wrapper.py \
+        <receptor.pdb> <ligand.pdb> <output_dir> [restraints_contact_txt] \
+        [reference.pdb] [restraints_tbl]
+
+The 4th argument (optional) is a PPLM-Contact prediction txt (whitespace
+columns: Rank ResIdx1 ResType1 ResIdx2 ResType2 Contact_Probability, sorted
+by probability). When given, the top contacts above the probability cutoff
+are converted to a HADDOCK TBL ambiguous-restraint file and fed to gdock
+via ``ambig_fname``. An empty string means "no restraints" (blind docking).
+The 5th argument (optional) is a reference PDB: when given, a ``caprieval``
+module is appended to the workflow to score the top models against the
+reference (DockQ / iRMSD / lRMSD / Fnat -> ``capri_ss.tsv``). The 6th
+argument (optional) is a pre-made HADDOCK AIR TBL (e.g. a BM5 ``ambig.tbl``
+true-interface restraint file) used directly as ``ambig_fname``; it takes
+precedence over the contact txt.
+
+The adapter renders the setting placeholders (double-brace ``setting`` tags)
+below into the resolved setting values before this script runs, so the
+scientific defaults come from ``adapter.yaml`` / the settings stack.
+
+What this wrapper does:
+  1. removes any stale ``run_dir`` under ``<output_dir>`` (HADDOCK3 refuses a
+     pre-existing non-empty ``run_dir`` and creates a fresh one itself),
+  2. (optionally) converts the contact txt to a TBL restraint file using the
+     FINAL chain ids (after ligand relabel),
+  3. writes ``workflow.cfg`` into ``<output_dir>`` (TOML-like; mandatory
+     ``run_dir`` + ``molecules``; the workflow MUST start with ``topoaa``),
+  4. runs ``haddock3 workflow.cfg`` and reports PASS/FAIL.
+
+The receptor/ligand paths are the adapter-materialized absolute inputs;
+HADDOCK3 copies them into ``run_dir/data/`` itself.
+
+Final ranked models are ``cluster_<clt_rank>_model_<clt_model_rank>.pdb`` in
+the ``seletopclusts`` module folder (there is no ``ranked_structures/``).
+"""
+
+import shutil
+import string
+import subprocess
+import sys
+from pathlib import Path
+
+
+def _chain_ids(pdb_path: Path) -> set:
+    """Return the set of chain IDs present in a PDB file (ATOM/HETATM)."""
+    ids = set()
+    with pdb_path.open() as fh:
+        for line in fh:
+            if line[:6] in ("ATOM  ", "HETATM"):
+                c = line[21]
+                if c:
+                    ids.add(c)
+    return ids
+
+
+def _staged_ligand(ligand: Path, avoid: set, out_dir: Path) -> Path:
+    """Return a ligand path whose chain IDs are disjoint from ``avoid``.
+
+    HADDOCK3 merges the ``molecules`` list into one structure keyed by chain
+    ID. If the receptor and ligand share a chain ID (very common: two
+    single-chain proteins both labelled ``A``), they collapse into a single
+    chain and ``prodigyprotein`` finds no intermolecular contacts
+    (``score=None`` -> ``rank_clusters`` crash). To keep the two molecules
+    distinguishable, relabel the ligand's chains to fresh letters that do not
+    collide with the receptor's. If there is no collision the original file is
+    returned unchanged.
+    """
+    lig_chains = _chain_ids(ligand)
+    if not (lig_chains & avoid):
+        return ligand
+    used = set(avoid)
+    mapping = {}
+    for ch in sorted(lig_chains):
+        letter = next(c for c in string.ascii_uppercase if c not in used)
+        used.add(letter)
+        mapping[ch] = letter
+    staged = out_dir / f"{ligand.stem}_relabel.pdb"
+    with ligand.open() as src, staged.open("w") as dst:
+        for line in src:
+            if line[:6] in ("ATOM  ", "HETATM") and line[21] in mapping:
+                line = line[:21] + mapping[line[21]] + line[22:]
+            dst.write(line)
+    print(f"[haddock3] relabelled ligand chains {mapping} -> {staged.name}")
+    return staged
+
+
+def _contact_to_tbl(contact_txt: Path, receptor_chain: str, ligand_chain: str,
+                    prob_cutoff: float, max_restraints: int, out_dir: Path):
+    """Convert a PPLM-Contact prediction txt to a HADDOCK TBL restraint file.
+
+    PPLM-Contact rows (whitespace-separated, sorted by probability, header
+    ``Rank`` first): ``Rank ResIdx1 ResType1 ResIdx2 ResType2 Prob`` where
+    ``ResIdx1`` is always a residue of pdbA (the receptor, e.g. ``123:A``)
+    and ``ResIdx2`` of pdbB (the ligand, e.g. ``45:B``). The TBL is written
+    with the FINAL chain ids (receptor chain as-is, ligand chain after
+    relabel) so gdock's ``parse_restraints`` can match them:
+
+        assign
+            123:<receptor_chain> CA
+            45:<ligand_chain> CA
+            1.0 5.0
+
+    Returns ``(tbl_path, n_entries)``; ``tbl_path`` is ``None`` when no
+    contact passes the cutoff (the caller then docks blind — an empty TBL
+    file would be a needless failure mode for gdock's restraint parser).
+    """
+    rows = []
+    with contact_txt.open() as fh:
+        for line in fh:
+            parts = line.split()
+            if len(parts) < 6 or parts[0] == "Rank":
+                continue
+            try:
+                prob = float(parts[5])
+            except ValueError:
+                continue
+            rows.append((parts[1], parts[3], prob))
+    rows.sort(key=lambda r: r[2], reverse=True)
+
+    entries = []
+    for res1, res2, prob in rows:
+        if prob < prob_cutoff or len(entries) >= max_restraints:
+            break
+        entries.append((res1.rsplit(":", 1)[0], res2.rsplit(":", 1)[0]))
+
+    if not entries:
+        print(f"[haddock3] no contacts with prob >= {prob_cutoff} "
+              f"-> blind docking (no TBL written)")
+        return None, 0
+
+    tbl_lines = []
+    for r1, r2 in entries:
+        tbl_lines += [
+            "assign",
+            f"    {r1}:{receptor_chain} CA",
+            f"    {r2}:{ligand_chain} CA",
+            "    1.0 5.0",
+        ]
+    tbl_path = out_dir / "contact_restraints.tbl"
+    tbl_path.write_text("\n".join(tbl_lines) + "\n")
+    print(f"[haddock3] {len(entries)} contact restraint(s) -> {tbl_path.name} "
+          f"(prob >= {prob_cutoff}, max {max_restraints})")
+    return tbl_path, len(entries)
+
+
+def main() -> int:
+    if len(sys.argv) < 4 or len(sys.argv) > 7:
+        print(
+            "usage: haddock3_wrapper.py <receptor.pdb> <ligand.pdb> "
+            "<output_dir> [restraints_contact_txt] [reference.pdb] "
+            "[restraints_tbl]",
+            file=sys.stderr,
+        )
+        return 2
+
+    receptor = Path(sys.argv[1]).resolve()
+    ligand = Path(sys.argv[2]).resolve()
+    output_dir = Path(sys.argv[3]).resolve()
+    restraints_txt = sys.argv[4] if len(sys.argv) > 4 else ""
+    reference = sys.argv[5] if len(sys.argv) > 5 else ""
+    restraints_tbl = sys.argv[6] if len(sys.argv) > 6 else ""
+
+    if reference and not Path(reference).resolve().exists():
+        print(f"ERROR: reference PDB not found: {reference}", file=sys.stderr)
+        return 2
+
+    for p in (receptor, ligand):
+        if not p.exists():
+            print(f"ERROR: input PDB not found: {p}", file=sys.stderr)
+            return 2
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    # Fresh run_dir: HADDOCK3 refuses a pre-existing NON-EMPTY run_dir and
+    # creates it itself. Remove any stale one so the run always starts clean.
+    # NOTE: run_dir must stay empty/absent until HADDOCK3 runs, so the
+    # workflow file and molecules live in output_dir, not run_dir.
+    run_dir = output_dir / "haddock3_run"
+    if run_dir.exists():
+        shutil.rmtree(run_dir)
+
+    # Guarantee the two molecules keep distinct chain IDs so HADDOCK3's merge
+    # does not collapse them into one chain (see _staged_ligand).
+    ligand = _staged_ligand(ligand, _chain_ids(receptor), output_dir)
+
+    # FINAL chain ids (the ligand may have been relabelled above); used both
+    # for the restraint TBL and for caprieval's receptor/ligand chain ids.
+    rec_chain = sorted(_chain_ids(receptor))[0]
+    lig_chain = sorted(_chain_ids(ligand))[0]
+
+    # Restraints: a pre-made HADDOCK AIR TBL (oracle / true-interface, e.g. a
+    # BM5 ambig.tbl) takes precedence and is used as-is; otherwise a PPLM-
+    # Contact prediction txt is converted to a TBL (contact restraints).
+    # Neither -> blind docking.
+    ambig_line = ""
+    if restraints_tbl:
+        tbl_path = Path(restraints_tbl).resolve()
+        if not tbl_path.exists():
+            print(f"ERROR: restraints TBL not found: {tbl_path}", file=sys.stderr)
+            return 2
+        ambig_line = f'ambig_fname = "{tbl_path}"\n'
+        print(f"[haddock3] using pre-made restraint TBL {tbl_path.name} (oracle)")
+    elif restraints_txt:
+        contact_txt = Path(restraints_txt).resolve()
+        if not contact_txt.exists():
+            print(f"ERROR: restraints contact txt not found: {contact_txt}",
+                  file=sys.stderr)
+            return 2
+        tbl, _n = _contact_to_tbl(
+            contact_txt, rec_chain, lig_chain,
+            float({{setting:contact_prob_cutoff}}),
+            int({{setting:max_restraints}}),
+            output_dir,
+        )
+        if tbl is not None:
+            ambig_line = f'ambig_fname = "{tbl}"\n'
+
+    # TOML-like workflow: mandatory run_dir + molecules, must start topoaa.
+    #   topoaa -> gdock -> emref -> mdref -> prodigyprotein -> clustfcc
+    #   -> seletopclusts (-> caprieval when a reference is given)
+    # clustfcc is REQUIRED before seletopclusts (it sets the cluster ranks
+    # that seletopclusts selects from). gdock is biased by the restraints
+    # when ambig_fname is set (blind docking otherwise). caprieval scores the
+    # top models against the reference (benchmark scoring). Setting values
+    # are baked in by the adapter at render time.
+    caprieval_block = ""
+    if reference:
+        ref_path = Path(reference).resolve()
+        # NOTE: values must be TOML-valid (HADDOCK3 parses the workflow with
+        # the `toml` library) — strings are quoted, e.g. receptor_chain = "A".
+        caprieval_block = (
+            "\n[caprieval]\n"
+            f'reference_fname = "{ref_path}"\n'
+            f'receptor_chain = "{rec_chain}"\n'
+            f'ligand_chains = ["{lig_chain}"]\n'
+        )
+    workflow = f"""run_dir = "{run_dir}"
+molecules = ["{receptor}", "{ligand}"]
+ncores = {{setting:ncores}}
+# Keep the ranked models as plain .pdb (HADDOCK3's default clean=true
+# compresses them to .pdb.gz, which breaks the wrapper's post-check and the
+# adapter's ranked_structures glob).
+clean = false
+
+[topoaa]
+
+[gdock]
+sampling = {{setting:sampling}}
+# gdock's genetic-algorithm seed (reproducibility; recorded per entry in
+# the benchmark manifest). emref/mdref keep their own CNS iniseed.
+seed = {{setting:seed}}
+{ambig_line.rstrip()}
+
+[emref]
+nemsteps = {{setting:nemsteps}}
+kncs = {{setting:kncs}}
+
+[mdref]
+nemsteps = {{setting:nemsteps}}
+kncs = {{setting:kncs}}
+
+[prodigyprotein]
+
+[clustfcc]
+
+[seletopclusts]
+top_clusters = {{setting:top_clusters}}
+top_models = {{setting:top_models}}
+{caprieval_block}"""
+    cfg_path = output_dir / "workflow.cfg"
+    cfg_path.write_text(workflow)
+
+    print(f"[haddock3] running: haddock3 {cfg_path.name} (run_dir={run_dir})")
+    proc = subprocess.run(
+        ["haddock3", str(cfg_path)],
+        cwd=str(output_dir),
+    )
+    rc = proc.returncode
+
+    if rc != 0:
+        # Diagnose the common "no complex formed" failure: prodigyprotein
+        # scores 0/N (no intermolecular contacts in any docked structure)
+        # and HADDOCK3 then crashes in clustfcc on the all-None scores
+        # (TypeError in rank_clusters). Report it clearly instead of the
+        # raw traceback.
+        tsvs = sorted(run_dir.glob("*/prodigyprotein.tsv"))
+        if tsvs:
+            total = none = 0
+            with tsvs[-1].open() as fh:
+                for line in fh:
+                    parts = line.split()
+                    if len(parts) >= 4 and parts[0] != "structure":
+                        total += 1
+                        if parts[3] == "None":
+                            none += 1
+            if total and none == total:
+                print(
+                    f"FAIL: no intermolecular contacts in any of the {total} "
+                    f"docked structures (prodigyprotein 0/{total}); HADDOCK3 "
+                    f"crashed in clustfcc on the all-None scores. The pair "
+                    f"did not form a complex — retry with contact "
+                    f"restraints (lower contact_prob_cutoff) or a "
+                    f"higher-confidence PPI pair.",
+                    file=sys.stderr,
+                )
+                return rc
+        print(f"FAIL: haddock3 exited with code {rc}", file=sys.stderr)
+        return rc
+
+    # Self-verify: locate the final ranked models.
+    models = sorted(run_dir.glob("*/cluster_*_model_*.pdb"))
+    if not models:
+        print("FAIL: haddock3 finished but no cluster_*_model_*.pdb found", file=sys.stderr)
+        return 1
+
+    # Even when HADDOCK3 completes (the PIFBIF sitecustomize patch makes the
+    # all-None clustfcc path finish instead of crash), a 0/N prodigyprotein
+    # score means the pair did not form a complex. Report it as a failure so
+    # the orchestrator records the same error as before the patch.
+    tsvs = sorted(run_dir.glob("*/prodigyprotein.tsv"))
+    if tsvs:
+        total = none = 0
+        with tsvs[-1].open() as fh:
+            for line in fh:
+                parts = line.split()
+                if len(parts) >= 4 and parts[0] != "structure":
+                    total += 1
+                    if parts[3] == "None":
+                        none += 1
+        if total and none == total:
+            print(
+                f"FAIL: no intermolecular contacts in any of the {total} "
+                f"docked structures (prodigyprotein 0/{total}). The pair did "
+                f"not form a complex - retry with contact restraints (lower "
+                f"contact_prob_cutoff) or a higher-confidence PPI pair.",
+                file=sys.stderr,
+            )
+            return 1
+
+    print(f"PASS: {len(models)} ranked model(s) under {run_dir}")
+    for m in models[:5]:
+        print(f"  {m}")
+    if len(models) > 5:
+        print(f"  ... and {len(models) - 5} more")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,45 @@
+# Effector_scanner1 — effector-vs-genome PPI scan pipeline (batch).
+#
+# Operates on a batch written by `pifbif effector-gather <input_dir>`, where
+# <input_dir> contains two FASTA files:
+#
+#   effectors.fasta  — the effector proteins (the "query" set)
+#   genome.fasta     — the host genome proteins (the "target" set)
+#
+# The single step, ``effector_scanner``, is an in-process orchestrator that
+# drives the heavy tools (PPLM, BOLTZ2, HADDOCK3) as subprocesses:
+#
+#   1. PPLM PPI scan: every effector x every genome protein (one GPU job)
+#   2. keep pairs with PPI score > ppi_threshold (default 0.95)
+#   3. per kept pair:
+#        - BOLTZ2 monomer prediction for each unique protein (individual
+#          sequences from the FASTA files are written to BOLTZ2
+#          protein.yaml inputs)
+#        - PPLM-Contact on the two monomer PDBs -> predicted interface contacts
+#        - HADDOCK3 restrained docking (contact restraints; no reference)
+#   4. outputs to <input_dir>/output/ (ppi_scores.json,
+#      qualifying_pairs.json, monomers/, contacts/, docking/,
+#      manifest.json, summary.md)
+#
+# Run:  pifbif effector-gather <input_dir>     # prints the batch id
+#       pifbif run Effector_scanner1 <batch_id>
+#
+# The run is resumable: PPI scores, BOLTZ2 models, contact predictions, and
+# HADDOCK3 top models are reused when present. Per-pair failures are isolated.
+#
+# SETTINGS — where they live (highest precedence first):
+#   1. --set k=v            per run, on the CLI
+#   2. step ``settings:``   per pipeline, in this file
+#   3. .pifbif.yaml         per machine, plugins.effector_scanner.<k>
+#   4. orchestrator defaults (pifbif/plugins/effector_scanner/__init__.py)
+#
+# Useful overrides, e.g.::
+#
+#     pifbif run Effector_scanner1 <batch_id> \
+#         --set ppi_threshold=0.9 --set sampling=500 --set nemsteps=100
+
+name: Effector_scanner1
+description: "Effector-vs-genome PPI scan: PPLM PPI (effectors x genome) -> BOLTZ2 monomers -> PPLM-Contact -> HADDOCK3 (restrained); outputs to <input_dir>/output/"
+batch: true
+steps:
+  - plugin: effector_scanner

@@ -1,0 +1,16 @@
+name: taxonkit
+version: '0.20.0'
+kind: analysis
+description: 'TaxonKit: NCBI taxonomy toolkit (lineages, names, ranks).'
+conda_env: taxonkit
+command: taxonkit
+requires_gpu: false
+min_storage_gb: 1.0
+default: false
+install:
+  type: conda
+  url: https://github.com/shenwei356/taxonkit
+  packages: [taxonkit]
+  channels: [bioconda, conda-forge]
+  size_gb: 0.1
+  notes: Go binary (bioconda).

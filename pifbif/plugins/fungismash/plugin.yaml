@@ -1,0 +1,16 @@
+name: fungismash
+version: '1.0'
+kind: analysis
+description: 'fungiSMASH: fungal secondary-metabolite gene cluster detection (antiSMASH).'
+conda_env: fungismash
+command: fungismash
+requires_gpu: false
+min_storage_gb: 5.0
+default: false
+install:
+  type: conda
+  url: https://github.com/antismash/antismash
+  packages: [antismash]
+  channels: [bioconda, conda-forge]
+  size_gb: 5.0
+  notes: fungiSMASH is the fungal pipeline of antiSMASH.

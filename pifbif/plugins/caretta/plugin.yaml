@@ -1,0 +1,15 @@
+name: caretta
+version: '1.0'
+kind: analysis
+description: 'Caretta: multiple protein structure alignment + feature extraction.'
+conda_env: caretta
+command: caretta-cli
+requires_gpu: false
+min_storage_gb: 1.0
+default: false
+install:
+  type: git
+  url: https://github.com/TurtleTools/caretta
+  python: '3.10'
+  size_gb: 0.5
+  notes: 'Python; pip-installable from the clone. python 3.10: geometricus (git dep) pins numba==0.56.3, which has no cp311 wheel. Upstream console script `caretta` is broken (no caretta.__main__); real CLI is caretta-cli. tqdm is missing from install_requires and must be pip-installed separately.'

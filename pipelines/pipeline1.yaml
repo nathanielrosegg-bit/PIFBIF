@@ -1,0 +1,36 @@
+# pipeline1 — PPI-driven structure pipeline (batch).
+#
+# Operates on a gather *batch* (a set of records from one query, e.g. the
+# first 50 E. coli proteins). The single step, ``ppi_chain``, is an
+# in-process orchestrator that drives the heavy tools (PPLM, BOLTZ2,
+# HADDOCK3) as subprocesses:
+#
+#   1. PPLM all×all PPI scan over the batch (50 proteins -> 1,225 pairs),
+#      sharded across the available GPUs
+#   2. keep pairs with PPI likelihood > ppi_threshold (default 0.8)
+#   3. per kept pair:
+#        - BOLTZ2 monomer A, monomer B, and the A+B dimer
+#        - PPLM-Contact on the two monomer PDBs -> predicted interface contacts
+#        - HADDOCK3 on the monomer pair, biased by the contact restraints
+#        - HADDOCK3 refinement of the BOLTZ dimer (its chains A/B)
+#   4. exports to exports/<batch_id>/pipeline1/
+#
+# Run:  pifbif run pipeline1 <batch_id>
+#       (batch_id is printed by `pifbif gather 562 --limit 50 --plugins uniprot`)
+#
+# SETTINGS — where they live (highest precedence first):
+#   1. --set k=v            per run, on the CLI
+#   2. step ``settings:``   per pipeline, in this file
+#   3. .pifbif.yaml         per machine, plugins.ppi_chain.<k>
+#   4. orchestrator defaults (pifbif/plugins/ppi_chain.py)
+#
+# Useful overrides, e.g.::
+#
+#     pifbif run pipeline1 <batch_id> \
+#         --set ppi_threshold=0.85 --set sampling=500 --set nemsteps=100
+
+name: pipeline1
+description: PPLM allxall PPI -> PPLM-Contact + BOLTZ2 monomers/dimers -> HADDOCK3 with contact restraints (batch)
+batch: true
+steps:
+  - plugin: ppi_chain

@@ -1,0 +1,14 @@
+name: getarea
+version: '5'
+kind: analysis
+description: 'GETAREA5: solvent-accessible surface area calculation (Fraczkiewicz & Braun).'
+conda_env: getarea
+command: getarea
+requires_gpu: false
+min_storage_gb: 0.5
+default: false
+install:
+  type: manual
+  url: http://curie.utmb.edu/getarea.html
+  size_gb: 0.1
+  notes: No GitHub; provision manually from the UTMB page (page was offline at last check).

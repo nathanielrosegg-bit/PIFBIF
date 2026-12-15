@@ -1,0 +1,18 @@
+name: effectorp
+version: '3.0'
+kind: heavy
+description: 'EffectorP 3.0: fungal/oomycete effector prediction (apoplastic / cytoplasmic).'
+conda_env: effectorp
+command: effectorp
+requires_gpu: false
+min_storage_gb: 4.0
+default: false
+install:
+  type: git
+  url: https://github.com/JanaSperschneider/EffectorP-3.0
+  entry: EffectorP.py
+  packages: [openjdk, unzip]
+  channels: [conda-forge]
+  setup: 'unzip -q -o weka-3-8-4.zip'
+  size_gb: 0.5
+  notes: 'Script-based (python3 stdlib only, no pip package); shim execs python EffectorP.py. Weka 3.8.4 is bundled (the installer unzips weka-3-8-4.zip at the source root so weka-3-8-4/weka.jar sits next to EffectorP.py); java is required (openjdk installed into the env by the installer). CLI: effectorp -i <fasta>. CPU-only (Weka), no GPU needed.'

@@ -1,0 +1,47 @@
+# PIFBIF plugin manifest template.
+#
+# Scaffold a new plugin with:  pifbif plugins new <name>
+# (this copies the template to pifbif/plugins/<name>/plugin.yaml with
+# __NAME__ replaced). Then edit the values below.
+#
+# A manifest with `command:` + `conda_env:` becomes an ExternalPlugin
+# (run as a subprocess via `conda run -n <env> <command>`). A manifest with
+# `module:` runs in-process (the module must expose a BasePlugin subclass
+# whose `name` matches the manifest name). Unknown keys are preserved in
+# `extra` and never break loading.
+
+name: boltz2
+version: '2.2.1'
+kind: heavy            # source | analysis | export | heavy
+description: 'Structure prediction with BOLTZ2.'
+
+# --- external plugin (subprocess) ------------------------------------------
+conda_env: boltz2       # conda env the plugin runs in (required for external)
+command: boltz predict         # entry command, e.g. "python -m myplugin"
+requires_gpu: true
+min_storage_gb: 4
+default: false            # run by default in `pifbif gather`?
+
+# --- install spec: how `pifbif plugins install __NAME__` provisions it -----
+# Provisioning is best-effort (never fatal); the install marker
+# pifbif/plugins/__NAME__/installed.json is always written.
+install:
+  # type: git | conda | download | manual
+  type: conda
+  # git: clone into pifbif/plugins/__NAME__/source/
+  url: https://github.com/jwohlwend/boltz.git
+  ref: main               # branch or tag (optional)
+  env_file: environment.yaml  # env file in the plugin dir or inside the clone (optional)
+  # conda: create the env from packages + channels
+  # packages:
+  #   - mypackage
+  # channels:
+  #   - bioconda
+  #   - conda-forge
+  # download: fetch url into cache/downloads/__NAME__/ and copy `binary` into the env
+  # url: https://example.com/mytool-1.0.tar.gz
+  # binary: mytool
+  # manual: no automated provisioning; the marker is recorded only
+  # url: https://example.com/download-page
+  size_gb: 4
+  notes: 'Anything the installer (or a human) should know.'

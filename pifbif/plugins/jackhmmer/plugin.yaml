@@ -1,0 +1,16 @@
+name: jackhmmer
+version: '3.4'
+kind: analysis
+description: 'JackHMMER: accelerated iterative profile-HMM search (HMMER 3.4).'
+conda_env: jackhmmer
+command: jackhmmer
+requires_gpu: false
+min_storage_gb: 1.0
+default: false
+install:
+  type: conda
+  url: https://github.com/EddyRivasLab/hmmer
+  packages: [hmmer]
+  channels: [bioconda, conda-forge]
+  size_gb: 0.5
+  notes: HMMER 3.4 (jackhmmer included).

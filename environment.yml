@@ -1,0 +1,14 @@
+# PIFBIF main environment (conda-only deployment).
+#   conda env create -f environment.yml -n pifbif
+# Heavy plugins (boltz2, pplm, haddock3, foldseek, deeploc, signalp) have their
+# own environments — see pifbif/plugins/<name>/environment.yml and plugin.yaml.
+name: pifbif
+channels:
+  - conda-forge
+dependencies:
+  - python=3.13
+  - requests
+  - typer
+  - pydantic
+  - pyyaml
+  - pytest
