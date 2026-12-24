@@ -3,6 +3,10 @@ cache/
 exports/
 pifbif/plugins/*/installed.json
 
+# third-party tool sources, clones, and weights installed under the plugin
+# tree (pifbif plugins install / manual placement) — never commit these
+pifbif/plugins/*/source/
+
 # per-user settings (machine-local, not version-controlled)
 .pifbif.yaml
 
