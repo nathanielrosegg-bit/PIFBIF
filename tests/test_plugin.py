@@ -119,7 +119,7 @@ from pifbif.plugins.base import BasePlugin, PluginKind
 
 runner = CliRunner()
 
-BUILTIN_PLUGIN_NAMES = ("analysis", "benchmark_chain", "brenda", "effector_scanner", "interpro", "kegg", "pfam", "ppi_chain", "string", "uniprot")
+BUILTIN_PLUGIN_NAMES = ("alphafold", "analysis", "benchmark_chain", "brenda", "chembl", "clinvar", "effector_scanner", "epmc", "hpa", "intact", "interpro", "kegg", "mobidb", "oma", "openalex", "pdb", "pdbe", "pfam", "ppi_chain", "quickgo", "reactome", "string", "taxonomy", "uniprot")
 # P8 predictors (default) + 14 optional plugins + heavy predictors boltz2 and
 # haddock3 + install-flow test plugins esmfold/mmseqs2 (git/download flows):
 # external, installable, not installed yet.

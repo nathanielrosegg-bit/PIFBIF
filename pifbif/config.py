@@ -26,6 +26,20 @@ __all__ = [
     "StringConfig",
     "KeggConfig",
     "BrendaConfig",
+    "AlphaFoldConfig",
+    "PdbConfig",
+    "PdbeConfig",
+    "MobidbConfig",
+    "OmaConfig",
+    "IntactConfig",
+    "ReactomeConfig",
+    "QuickgoConfig",
+    "ClinvarConfig",
+    "TaxonomyConfig",
+    "EpmcConfig",
+    "OpenalexConfig",
+    "HpaConfig",
+    "ChembConfig",
     "SourcesConfig",
     "Config",
     "ProjectPaths",
@@ -145,6 +159,97 @@ class BrendaConfig:
 
 
 @dataclass
+class AlphaFoldConfig:
+    base_url: str = "https://alphafold.ebi.ac.uk/api"
+
+
+@dataclass
+class PdbConfig:
+    # RCSB search API (POST) + entry-data API (GET).
+    search_url: str = "https://search.rcsb.org/rcsbsearch/v2/query"
+    entry_url: str = "https://data.rcsb.org/rest/v1/core/entry"
+    max_entries: int = 15  # entry summaries fetched per protein
+
+
+@dataclass
+class PdbeConfig:
+    base_url: str = "https://www.ebi.ac.uk/pdbe/api"
+    max_entries: int = 10  # best structures kept per protein
+
+
+@dataclass
+class MobidbConfig:
+    base_url: str = "https://mobidb.org/api/v1"
+
+
+@dataclass
+class OmaConfig:
+    base_url: str = "https://omabrowser.org/api"
+    max_orthologs: int = 50
+
+
+@dataclass
+class IntactConfig:
+    base_url: str = (
+        "https://www.ebi.ac.uk/Tools/webservices/psicquic/intact"
+        "/webservices/current/search"
+    )
+    max_interactions: int = 100
+
+
+@dataclass
+class ReactomeConfig:
+    # Pathway membership is read from UniProt's Reactome cross-references:
+    # the ContentService mapping endpoint was removed (verified 2026-12).
+    max_pathways: int = 50
+
+
+@dataclass
+class QuickgoConfig:
+    base_url: str = "https://www.ebi.ac.uk/QuickGO/services"
+    max_terms: int = 50  # GO annotations kept per protein (QuickGO pages cap at 100)
+
+
+@dataclass
+class ClinvarConfig:
+    max_variants: int = 25
+    max_diseases: int = 10
+
+
+@dataclass
+class TaxonomyConfig:
+    enabled: bool = True
+
+
+@dataclass
+class EpmcConfig:
+    base_url: str = "https://www.ebi.ac.uk/europepmc/webservices/rest"
+    max_references: int = 25
+
+
+@dataclass
+class OpenalexConfig:
+    base_url: str = "https://api.openalex.org"
+    max_references: int = 15
+    # Optional e-mail for OpenAlex's polite pool (higher rate limits).
+    mailto: str = field(
+        default_factory=lambda: os.environ.get("PIFBIF_OPENALEX_MAILTO", "")
+    )
+
+
+@dataclass
+class HpaConfig:
+    base_url: str = "https://www.proteinatlas.org/search"
+
+
+@dataclass
+class ChembConfig:
+    base_url: str = "https://www.ebi.ac.uk/chembl/api/data"
+    max_targets: int = 5
+    max_mechanisms: int = 10
+
+
+@dataclass
 class SourcesConfig:
     uniprot: UniProtConfig = field(default_factory=UniProtConfig)
     interpro: InterproConfig = field(default_factory=InterproConfig)
@@ -152,6 +257,20 @@ class SourcesConfig:
     string: StringConfig = field(default_factory=StringConfig)
     kegg: KeggConfig = field(default_factory=KeggConfig)
     brenda: BrendaConfig = field(default_factory=BrendaConfig)
+    alphafold: AlphaFoldConfig = field(default_factory=AlphaFoldConfig)
+    pdb: PdbConfig = field(default_factory=PdbConfig)
+    pdbe: PdbeConfig = field(default_factory=PdbeConfig)
+    mobidb: MobidbConfig = field(default_factory=MobidbConfig)
+    oma: OmaConfig = field(default_factory=OmaConfig)
+    intact: IntactConfig = field(default_factory=IntactConfig)
+    reactome: ReactomeConfig = field(default_factory=ReactomeConfig)
+    quickgo: QuickgoConfig = field(default_factory=QuickgoConfig)
+    clinvar: ClinvarConfig = field(default_factory=ClinvarConfig)
+    taxonomy: TaxonomyConfig = field(default_factory=TaxonomyConfig)
+    epmc: EpmcConfig = field(default_factory=EpmcConfig)
+    openalex: OpenalexConfig = field(default_factory=OpenalexConfig)
+    hpa: HpaConfig = field(default_factory=HpaConfig)
+    chembl: ChembConfig = field(default_factory=ChembConfig)
 
 
 @dataclass
@@ -267,4 +386,6 @@ class Config:
             return bool(self.sources.brenda.token)
         if name == "kegg":
             return self.sources.kegg.enabled
+        if name == "taxonomy":
+            return self.sources.taxonomy.enabled
         return True

@@ -161,7 +161,7 @@ stands.
 
 ---
 
-## 6. Sources (six)
+## 6. Sources (twenty)
 
 | Source | Fetches | Notes |
 |---|---|---|
@@ -171,6 +171,25 @@ stands.
 | STRING | top-100 interactions by combined score | needs taxon id; free API |
 | KEGG | gene → pathways/reactions/EC | **serialized** (~1 req/s rate limit) |
 | BRENDA | kcat/Km, pH/temp optima, substrates | token-gated (`PIFBIF_BRENDA_TOKEN`); free-tier limits to verify |
+
+### Key-free sources added 2026-12 (verified live; status catalog in `docs/databases.md`)
+
+| Source | Fetches | Record fields |
+|---|---|---|
+| AlphaFold DB | predicted-model metadata, pLDDT stats, file URLs | `alphafold` |
+| RCSB PDB | UniProt→PDB mapping + entry summaries (method, resolution, ligands) | `pdb_entries` |
+| PDBe | best experimental structures per chain (coverage) | `pdb_entries` |
+| MobiDB | intrinsic-disorder regions | `disorder` |
+| OMA | orthologs (species, OMA/HOG groups) | `orthologs` |
+| IntAct | curated binary interactions (PSICQUIC → MITAB) | `interactions` |
+| Reactome | pathway membership (via UniProt Reactome xrefs) | `pathways` |
+| QuickGO | GO annotations with evidence codes | `function` |
+| ClinVar | clinical variants + interpretations | `variants`, `disease` |
+| NCBI Taxonomy | lineage / rank | `organism` |
+| Europe PMC | literature references | `references` |
+| OpenAlex | literature + citation counts | `references` |
+| Human Protein Atlas | subcellular location + disease involvement (human only) | `subcellular_location`, `disease` |
+| ChEMBL | drug targets + mechanisms (max phase) | `drug_targets` |
 
 All sources share: timeout/retries/backoff from `HttpConfig`, `min_interval`
 rate limiting, raw-response caching, and **failure isolation** (one source

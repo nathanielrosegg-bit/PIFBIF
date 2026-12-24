@@ -8,6 +8,7 @@ public programmatic interface (REST / GraphQL / web service) are included.
 
 ## Contents
 
+- [Implementation status (verified 2026-12)](#implementation-status-verified-2026-12)
 - [Proteins & Structures](#proteins--structures)
 - [Proteomics (MS data)](#proteomics-mass-spectrometry-data)
 - [Enzymes & Metabolism](#enzymes--metabolism)
@@ -18,6 +19,59 @@ public programmatic interface (REST / GraphQL / web service) are included.
 - [Protein Interactions](#protein-interactions)
 - [Disease, Drugs & Pharmacogenomics](#disease-drugs--pharmacogenomics)
 - [Evolution & Phylogenetics](#evolution--phylogenetics)
+
+---
+
+## Implementation status (verified 2026-12)
+
+Every candidate below was probed against its **live API** (test protein
+UniProt `P04637` / TP53 / taxon 9606) before wiring. "Wired" sources run in
+`pifbif gather` with **no download and no API key**; each maps onto
+`ProteinRecord` fields and carries provenance. Status is re-verified
+periodically — endpoints, rate limits and auth models drift.
+
+### Wired: key-free, download-free gather sources
+
+| Source | Verified endpoint (2026-12) | Record field(s) |
+|---|---|---|
+| AlphaFold DB | `GET https://alphafold.ebi.ac.uk/api/prediction/{acc}` | `alphafold` |
+| RCSB PDB | `POST https://search.rcsb.org/rcsbsearch/v2/query` + `GET https://data.rcsb.org/rest/v1/core/entry/{id}` | `pdb_entries` |
+| PDBe | `GET https://www.ebi.ac.uk/pdbe/api/mappings/best_structures/{acc}` | `pdb_entries` |
+| MobiDB | `GET https://mobidb.org/api/v1/protein/{acc}/features` | `disorder` |
+| OMA | `GET https://omabrowser.org/api/protein/{acc}/orthologs/` | `orthologs` |
+| IntAct | `GET https://www.ebi.ac.uk/Tools/webservices/psicquic/intact/webservices/current/search/query/{acc}` (MITAB; bare accession, **not** `id:xref:uniprot:`) | `interactions` |
+| Reactome | UniProt **Reactome cross-references** (ContentService `mapping/` route removed; `search/query` returns only the protein's own entries) | `pathways` |
+| QuickGO | `GET https://www.ebi.ac.uk/QuickGO/services/annotation/search?geneProductId=UniProtKB:{acc}` | `function` |
+| ClinVar | NCBI E-utilities `esearch`/`esummary` `db=clinvar` (via `NcbiClient`, 3 req/s) | `variants`, `disease` |
+| NCBI Taxonomy | E-utilities `efetch db=taxonomy retmode=xml` (lineage + rank) | `organism` |
+| Europe PMC | `GET https://www.ebi.ac.uk/europepmc/webservices/rest/search?query="{acc}"` | `references` |
+| OpenAlex | `GET https://api.openalex.org/works?search={q}` (optional `PIFBIF_OPENALEX_MAILTO` polite pool) | `references` |
+| Human Protein Atlas | `GET https://www.proteinatlas.org/search/{acc}?format=json` — **human only** (gated on taxon 9606) | `subcellular_location`, `disease` |
+| ChEMBL | `GET https://www.ebi.ac.uk/chembl/api/data/target.json?target_components__accession={acc}` + `mechanism.json?target_chembl_id={id}` | `drug_targets` |
+
+The curated six (UniProt anchor, InterPro, Pfam, STRING, KEGG, BRENDA) remain
+the backbone; BRENDA is token-gated (`PIFBIF_BRENDA_TOKEN`). Together: **20
+sources**. New sources default to `enabled` and honour `--plugins` /
+`--exclude`, per-source rate limiting, raw-response caching (7-day TTL) and
+failure isolation. Offline tests live in `tests/test_gather_sources.py`.
+
+### Evaluated but not wired (blocked — documented reason)
+
+| Database | Reason (2026-12 probe) |
+|---|---|
+| BioGRID | REST now returns **401 — API key required** |
+| Semantic Scholar | **429** rate-limited without an API key |
+| Rhea, PANTHER | **Cloudflare 403** blocks key-free programmatic access |
+| MEROPS | Endpoint **410 Gone** |
+| CAZy, OrthoDB, CATH, EMDB, Ensembl, PubChem, PeptideAtlas, PHI-base, Complex Portal, OPM, CARD | No usable **key-free protein-level** API route |
+| GlyGen | No protein endpoint (glycan / disease / biomarker queries only) |
+| PRIDE | v2 API works but offers **no UniProt query route** |
+| DisProt | Legacy stub; disorder is covered via **MobiDB** (which aggregates DisProt) |
+| HGNC | **File-download only** (no per-gene REST) |
+| MetaCyc / BioCyc, DrugBank, PDBbind, HMDB, PhosphoSitePlus | **License / download-gated** (not key-free REST) |
+
+> Re-probe this table when adding sources: a "blocked" database can unblock
+> (new public API, key-free tier) or break (auth added) between releases.
 
 ---
 

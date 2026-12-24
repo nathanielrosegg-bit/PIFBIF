@@ -33,6 +33,21 @@ BUILTIN_MODULES = (
     "pifbif.plugins.string",
     "pifbif.plugins.kegg",
     "pifbif.plugins.brenda",
+    # Key-free gather sources (verified 2026-12; see docs/databases.md):
+    "pifbif.plugins.alphafold",
+    "pifbif.plugins.pdb",
+    "pifbif.plugins.pdbe",
+    "pifbif.plugins.mobidb",
+    "pifbif.plugins.oma",
+    "pifbif.plugins.intact",
+    "pifbif.plugins.reactome",
+    "pifbif.plugins.quickgo",
+    "pifbif.plugins.clinvar",
+    "pifbif.plugins.taxonomy",
+    "pifbif.plugins.epmc",
+    "pifbif.plugins.openalex",
+    "pifbif.plugins.hpa",
+    "pifbif.plugins.chembl",
     "pifbif.plugins.analysis",
 )
 

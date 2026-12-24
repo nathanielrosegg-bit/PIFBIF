@@ -106,16 +106,27 @@ class HttpClient:
                         url, json=json_body, params=params, timeout=self.http_cfg.timeout
                     )
                 self._last_request = time.monotonic()
-                if resp.status_code == 429 or resp.status_code >= 500:
-                    last_error = HttpError(url, resp.status_code, resp.text[:200])
+                status = resp.status_code
+                if status == 429 or status >= 500:
+                    # Transient (rate limit / server error): retry with backoff,
+                    # keeping the status so the caller can see what failed.
+                    last_error = HttpError(url, status, resp.text[:200])
                     time.sleep(self.http_cfg.retry_backoff * (attempt + 1))
                     continue
+                if 400 <= status < 500:
+                    # Deterministic client error (404 not-found, 403, 400, ...):
+                    # retrying cannot help, so surface it immediately with the
+                    # status intact (callers map 404 -> "skipped", not "error").
+                    raise HttpError(url, status, resp.text[:200])
                 resp.raise_for_status()
                 return resp
             except requests.RequestException as exc:
                 last_error = exc
                 time.sleep(self.http_cfg.retry_backoff * (attempt + 1))
-        raise HttpError(url, None, str(last_error))
+        # Preserve the last known status (429/5xx branch) for the caller; a
+        # bare network error leaves it None.
+        status = last_error.status if isinstance(last_error, HttpError) else None
+        raise HttpError(url, status, str(last_error))
 
     # -- public API -------------------------------------------------------------
 

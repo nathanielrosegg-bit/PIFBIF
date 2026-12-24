@@ -173,6 +173,73 @@ def export_markdown(record: ProteinRecord, out_dir: Path) -> Path:
             lines.append(f"- … and {len(r.references) - 50} more")
         lines.append("")
 
+    if r.alphafold:
+        lines.append("## AlphaFold prediction")
+        af = r.alphafold
+        lines.append(
+            f"- model: {af.entry_id or af.model_entity_id or '?'} "
+            f"(v{af.version if af.version is not None else '?'}, {af.tool or '?'})"
+        )
+        if af.plddt_mean is not None:
+            lines.append(f"- mean pLDDT: {af.plddt_mean}")
+        if af.fraction_very_high is not None:
+            lines.append(
+                f"- pLDDT fractions: very high {af.fraction_very_high} | "
+                f"confident {af.fraction_confident if af.fraction_confident is not None else '?'} | "
+                f"low {af.fraction_low if af.fraction_low is not None else '?'} | "
+                f"very low {af.fraction_very_low if af.fraction_very_low is not None else '?'}"
+            )
+        if af.pdb_url:
+            lines.append(f"- model file: {af.pdb_url}")
+        lines.append("")
+
+    if r.pdb_entries:
+        lines.append("## Experimental structures (PDB)")
+        lines.append("| PDB | database | method | resolution | ligands |")
+        lines.append("|---|---|---|---|---|")
+        for e in r.pdb_entries[:20]:
+            res = e.resolution if e.resolution is not None else "?"
+            lines.append(
+                f"| {e.pdb_id} | {e.database} | {e.experimental_method or '?'} | {res} "
+                f"| {', '.join(e.ligands) or '—'} |"
+            )
+        if len(r.pdb_entries) > 20:
+            lines.append(f"\n… and {len(r.pdb_entries) - 20} more")
+        lines.append("")
+
+    if r.orthologs:
+        lines.append("## Orthologs (OMA)")
+        for o in r.orthologs[:15]:
+            hog = f" [HOG {o.hog_id}]" if o.hog_id else ""
+            lines.append(
+                f"- {o.species or '?'} (taxon {o.taxon_id or '?'}) — "
+                f"{o.omaid or o.canonical_id or '?'}{hog}"
+            )
+        if len(r.orthologs) > 15:
+            lines.append(f"- … and {len(r.orthologs) - 15} more")
+        lines.append("")
+
+    if r.disorder:
+        lines.append("## Disordered regions (MobiDB)")
+        lines.append(", ".join(f"{d.start}-{d.end}" for d in r.disorder[:30]))
+        if len(r.disorder) > 30:
+            lines.append(f"… and {len(r.disorder) - 30} more")
+        lines.append("")
+
+    if r.drug_targets:
+        lines.append("## Drug targets (ChEMBL)")
+        for t in r.drug_targets:
+            lines.append(
+                f"- {t.name or t.chembl_id} ({t.target_type or '?'}, {t.organism or '?'})"
+            )
+            for m in t.mechanisms[:5]:
+                phase = f", max phase {m.max_phase}" if m.max_phase is not None else ""
+                lines.append(
+                    f"  - {m.molecule_chembl_id or '?'}: "
+                    f"{m.mechanism_of_action or m.action_type or 'mechanism'}{phase}"
+                )
+        lines.append("")
+
     lines.append("## Provenance")
     lines.append("| source | status | duration (s) | error |")
     lines.append("|---|---|---|---|")
@@ -236,6 +303,27 @@ def export_csv(record: ProteinRecord, out_dir: Path) -> Path:
             writer.writerow(["pathway", p.id, p.name or ""])
         for ref in r.references:
             writer.writerow(["reference", ref.pmid or "", f"{ref.title or ''}|{ref.journal or ''}|{ref.year or ''}"])
+        if r.alphafold:
+            af = r.alphafold
+            writer.writerow(["alphafold", af.entry_id or "",
+                             f"v{af.version if af.version is not None else ''}|"
+                             f"plddt={af.plddt_mean if af.plddt_mean is not None else ''}|"
+                             f"{af.pdb_url or ''}"])
+        for e in r.pdb_entries:
+            writer.writerow(["pdb_entry", e.pdb_id,
+                             f"{e.database}|{e.experimental_method or ''}|"
+                             f"{e.resolution if e.resolution is not None else ''}|"
+                             f"{';'.join(e.ligands)}"])
+        for o in r.orthologs:
+            writer.writerow(["ortholog", o.omaid or "",
+                             f"{o.species or ''}|{o.taxon_id or ''}|{o.hog_id or ''}"])
+        for d in r.disorder:
+            writer.writerow(["disorder", f"{d.start}-{d.end}",
+                             f"{d.evidence or ''}|{d.source or ''}"])
+        for t in r.drug_targets:
+            writer.writerow(["drug_target", t.chembl_id or "",
+                             f"{t.name or ''}|{t.target_type or ''}|{t.organism or ''}|"
+                             f"mechanisms={len(t.mechanisms)}"])
         for p in r.provenance:
             writer.writerow(["provenance", p.source, f"{p.status}|{p.error or ''}"])
     return path

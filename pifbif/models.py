@@ -36,6 +36,8 @@ class Organism(BaseModel):
     scientific_name: str | None = None
     common_name: str | None = None
     kingdom: str | None = None
+    rank: str | None = None  # NCBI Taxonomy rank (species, genus, ...)
+    lineage: list[str] | None = None  # full lineage, root -> species
 
 
 class Gene(BaseModel):
@@ -160,6 +162,17 @@ class Disease(BaseModel):
     fetched_at: datetime | None = None
 
 
+class DisorderRegion(BaseModel):
+    """Intrinsically disordered region (MobiDB, 1-based inclusive)."""
+
+    start: int
+    end: int
+    feature: str = "disorder"
+    evidence: str | None = None  # curated | predicted | ...
+    source: str | None = None  # annotation provider (uniprot, disprot, ...)
+    fetched_at: datetime | None = None
+
+
 # ---------------------------------------------------------------------------
 # Interactions / enzyme / pathways / references
 # ---------------------------------------------------------------------------
@@ -169,7 +182,7 @@ class Interaction(BaseModel):
     partner_name: str | None = None
     score: float | None = None
     evidence: str | None = None
-    source: Literal["string", "pplm"] = "string"
+    source: Literal["string", "pplm", "intact"] = "string"
     fetched_at: datetime | None = None
 
 
@@ -238,6 +251,89 @@ class StructuralHomolog(BaseModel):
     similarity: float | None = None
     method: str = "foldseek"
     created_at: datetime | None = None
+
+
+# ---------------------------------------------------------------------------
+# Database structures / orthologs / drug targets (gather sources)
+# ---------------------------------------------------------------------------
+
+class AlphaFoldPrediction(BaseModel):
+    """AlphaFold DB prediction metadata (files stay remote; URLs recorded)."""
+
+    entry_id: str | None = None  # e.g. AF-P04637-F1
+    model_entity_id: str | None = None
+    version: int | None = None
+    tool: str | None = None
+    created: str | None = None  # modelCreatedDate
+    plddt_mean: float | None = None  # globalMetricValue
+    fraction_very_high: float | None = None
+    fraction_confident: float | None = None
+    fraction_low: float | None = None
+    fraction_very_low: float | None = None
+    gene: str | None = None
+    tax_id: int | None = None
+    organism: str | None = None
+    reviewed: bool | None = None
+    is_complex: bool | None = None
+    chain_id: str | None = None
+    pdb_url: str | None = None
+    cif_url: str | None = None
+    bcif_url: str | None = None
+    pae_image_url: str | None = None
+    plddt_doc_url: str | None = None
+    pae_doc_url: str | None = None
+    fetched_at: datetime | None = None
+
+
+class PdbEntry(BaseModel):
+    """One experimental PDB entry linked to the protein (RCSB or PDBe)."""
+
+    pdb_id: str
+    database: str = "rcsb"  # rcsb | pdbe
+    title: str | None = None
+    experimental_method: str | None = None
+    resolution: float | None = None
+    release_date: str | None = None
+    deposition_date: str | None = None
+    ligands: list[str] = Field(default_factory=list)
+    coverage: float | None = None  # PDBe best-structure chain coverage
+    chain_id: str | None = None
+    unp_start: int | None = None
+    unp_end: int | None = None
+    url: str | None = None
+    fetched_at: datetime | None = None
+
+
+class Ortholog(BaseModel):
+    """OMA ortholog group member."""
+
+    omaid: str | None = None
+    canonical_id: str | None = None
+    species: str | None = None
+    taxon_id: int | None = None
+    oma_group: int | None = None
+    hog_id: str | None = None
+    sequence_length: int | None = None
+    fetched_at: datetime | None = None
+
+
+class DrugMechanism(BaseModel):
+    molecule_chembl_id: str | None = None
+    max_phase: float | None = None
+    mechanism_of_action: str | None = None
+    action_type: str | None = None
+    pubmed_refs: list[str] = Field(default_factory=list)
+
+
+class DrugTarget(BaseModel):
+    """ChEMBL drug target + mechanism-of-action data."""
+
+    chembl_id: str | None = None
+    name: str | None = None
+    target_type: str | None = None
+    organism: str | None = None
+    mechanisms: list[DrugMechanism] = Field(default_factory=list)
+    fetched_at: datetime | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -348,6 +444,12 @@ class ProteinRecord(BaseModel):
     monomers: list[MonomerStructure] = Field(default_factory=list)
     complexes: list[ComplexStructure] = Field(default_factory=list)
     structural_homologs: list[StructuralHomolog] = Field(default_factory=list)
+    # Gather-source data (key-free databases; see docs/databases.md)
+    alphafold: AlphaFoldPrediction | None = None
+    pdb_entries: list[PdbEntry] = Field(default_factory=list)
+    orthologs: list[Ortholog] = Field(default_factory=list)
+    disorder: list[DisorderRegion] = Field(default_factory=list)
+    drug_targets: list[DrugTarget] = Field(default_factory=list)
     artifacts: dict[str, list[str]] = Field(default_factory=dict)
     analysis: AnalysisSummary = Field(default_factory=AnalysisSummary)
     provenance: list[ProvenanceEntry] = Field(default_factory=list)

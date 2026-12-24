@@ -69,11 +69,21 @@ class NcbiClient:
         data = json.loads(text)
         return list(data.get("esearchresult", {}).get("idlist", []))
 
-    def efetch(self, db: str, ids: str, rettype: str = "gb") -> str:
+    def efetch(self, db: str, ids: str, rettype: str = "gb", retmode: str = "text") -> str:
         return self._get(
             "efetch.fcgi",
-            {"db": db, "id": ids, "rettype": rettype, "retmode": "text"},
+            {"db": db, "id": ids, "rettype": rettype, "retmode": retmode},
         )
+
+    def esummary(self, db: str, ids: str) -> dict[str, Any]:
+        """esummary.fcgi -> the ``result`` mapping (uids + per-uid records)."""
+        import json
+
+        text = self._get(
+            "esummary.fcgi",
+            {"db": db, "id": ids, "retmode": "json"},
+        )
+        return json.loads(text).get("result", {})
 
     # -- PubMed metadata --------------------------------------------------------
 

@@ -149,3 +149,52 @@ plugins:
 |---------|-------|------|------|---------|------|
 | `devices` | `cpu` | – | `cuda` | `cpu` | `cpu` (layer 1) |
 | `recycling_steps` | – | `3` | `5` | `20` | `3` (layer 2) |
+
+## Gather source configuration
+
+The `gather` sources (the curated six plus the fourteen key-free ones — see
+`docs/databases.md`) are **in-process** plugins. They are *not* configured
+through the `.pifbif.yaml` adapter stack above; that stack is for external
+(subprocess) tools. Source knobs resolve as
+**dataclass default → environment variable (`PIFBIF_*`) → explicit value**
+(see `pifbif/config.py`).
+
+**Which sources run** — `pifbif gather` honours two repeatable CLI flags:
+
+```bash
+pifbif gather P04637 --plugins uniprot --plugins alphafold   # only these
+pifbif gather P04637 --exclude kegg --exclude hpa            # all but these
+```
+
+Every source defaults to `enabled` and runs unless excluded. Two are gated by
+config/organism rather than a flag: `brenda` needs `PIFBIF_BRENDA_TOKEN`, and
+`hpa` only runs for human records (taxon 9606). `taxonomy`, `kegg` and
+`uniprot` each carry an `enabled` toggle on `Config.sources`.
+
+**Per-source caps / endpoints** live on the `Config.sources.<name>` dataclass
+(`base_url`, `max_entries`, `max_references`, `max_orthologs`, …) and can be
+set programmatically:
+
+```python
+cfg = Config.load()
+cfg.sources.oma.max_orthologs = 200
+cfg.sources.openalex.mailto = "you@example.com"   # OpenAlex polite pool
+```
+
+**Relevant environment variables** (shared by all sources):
+
+| Variable | Effect |
+|---|---|
+| `PIFBIF_ROOT` | project root (anchors `cache/` + `exports/`) |
+| `PIFBIF_CACHE_DIR` / `PIFBIF_EXPORTS_DIR` | override cache / export locations |
+| `PIFBIF_HTTP_TIMEOUT` / `PIFBIF_HTTP_RETRIES` / `PIFBIF_HTTP_MIN_INTERVAL` | per-request timeout, retry count, rate-limit floor (s) |
+| `PIFBIF_NO_CACHE` | set to disable the 7-day raw-response cache |
+| `PIFBIF_USER_AGENT` | User-Agent header (default `PIFBIF/0.1 (conda)`) |
+| `PIFBIF_BRENDA_TOKEN` | BRENDA API token (enables the `brenda` source) |
+| `PIFBIF_OPENALEX_MAILTO` | e-mail for OpenAlex's polite pool (higher rate limits) |
+
+NCBI-backed sources (`clinvar`, `taxonomy`, and the UniProt anchor's reference
+/ CDS lookups) share one `NcbiClient` throttled to NCBI's key-free
+**3 requests/second** limit. A source that fails never aborts the gather: the
+error is recorded in the record's provenance and the run continues (failure
+isolation).

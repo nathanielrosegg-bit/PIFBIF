@@ -33,7 +33,9 @@ HADDOCK docks complexes.
 PIFBIF unifies these sources into a single reproducible framework:
 
 ```
-         UniProt  ·  InterPro  ·  Pfam  ·  STRING  ·  KEGG  ·  BRENDA
+         UniProt · InterPro · Pfam · STRING · KEGG · BRENDA
+         AlphaFold · PDB/PDBe · MobiDB · OMA · IntAct · Reactome
+         QuickGO · ChEMBL · ClinVar · Taxonomy · Europe PMC · OpenAlex · HPA
                                    │
                     light analyses + heavy predictors
                                    │
@@ -50,11 +52,16 @@ and environment.
 
 ## Features
 
-- **Six database sources** — UniProt (sequence, CDS, GO, PTMs, variants,
-  disease, references, curated localization), InterPro, Pfam, STRING
-  (interactions), KEGG (pathways/reactions/EC), BRENDA (enzyme kinetics) —
-  fetched in parallel with rate limiting, raw-response caching (7-day TTL),
-  and per-source failure isolation.
+- **Twenty database sources** — the curated six (UniProt sequence/CDS/GO/PTMs/
+  variants/disease/references/localization, InterPro, Pfam, STRING
+  interactions, KEGG pathways/reactions/EC, BRENDA kinetics) plus **fourteen
+  key-free sources** verified against live APIs: AlphaFold DB (predicted models
+  + pLDDT), RCSB PDB & PDBe (experimental structures), MobiDB (disorder), OMA
+  (orthologs), IntAct (curated interactions), Reactome (pathways), QuickGO (GO
+  evidence), ClinVar (clinical variants), NCBI Taxonomy (lineage), Europe PMC &
+  OpenAlex (literature + citations), Human Protein Atlas (localization, human),
+  and ChEMBL (drug targets + mechanisms) — all fetched in parallel with rate
+  limiting, raw-response caching (7-day TTL), and per-source failure isolation.
 - **Fallback query tiers** — Swiss-Prot → TrEMBL → UniRef90 → UniRef50 →
   UniParc, so PIFBIF works on well- *and* poorly-annotated organisms. No
   single anchor database.
