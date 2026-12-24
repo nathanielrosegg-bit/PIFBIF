@@ -36,6 +36,7 @@ from pifbif.pipeline import classify_query
 from pifbif.plugins import default_registry
 from pifbif.plugins.base import PluginContext, PluginResult
 from pifbif.plugins.ppi_chain import PpiChainPlugin
+from pifbif.runner import PluginRunner
 
 runner = CliRunner()
 
@@ -186,6 +187,9 @@ def test_run_batch_pipeline_passes_records(isolated_dirs, monkeypatch):
         captured["settings"] = ctx.settings
         return PluginResult(status="ok", duration=0.1)
 
+    # preflight probes real GPU tooling/conda envs; this test fakes the
+    # plugin run and only covers batch record passing.
+    monkeypatch.setattr(PluginRunner, "preflight", lambda self, plugin, ctx: None)
     monkeypatch.setattr(PpiChainPlugin, "run", fake_run)
     result = pipelines_mod.run_batch_pipeline(
         "pipeline1", recs, cfg, HttpClient(cfg), reg, batch_id="batch_x"
@@ -234,6 +238,9 @@ def test_cli_run_batch_dispatch(isolated_dirs, monkeypatch):
     _make_record(root, "R2")
     _write_batch(root, "batch_test", ["R1", "R2"])
 
+    # preflight probes real GPU tooling; this test fakes the plugin run and
+    # only covers CLI batch dispatch.
+    monkeypatch.setattr(PluginRunner, "preflight", lambda self, plugin, ctx: None)
     monkeypatch.setattr(
         PpiChainPlugin, "run",
         lambda self, record, ctx: PluginResult(status="ok", duration=0.1),

@@ -6,8 +6,31 @@ patches are exercised against a minimal fake module tree injected into
 """
 
 import importlib.machinery
+import importlib.util
 import sys
 import types
+from pathlib import Path
+
+_REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+def _load_repo_sitecustomize():
+    """Load the repo's ``sitecustomize.py`` by path (hermetically).
+
+    A plain ``import sitecustomize`` can resolve to a different module:
+    Python auto-imports ``sitecustomize`` at interpreter startup, and some
+    interpreters ship their own (e.g. conda bases carry a stdlib
+    ``sitecustomize.py`` workaround shim), which then shadows the repo file
+    via ``sys.modules``. Loading by path keeps these tests independent of
+    the host environment. The module is materialised under the name
+    ``sitecustomize`` so patched functions report
+    ``__module__ == "sitecustomize"``.
+    """
+    spec = importlib.util.spec_from_file_location(
+        "sitecustomize", _REPO_ROOT / "sitecustomize.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def _fake_pdbfile_class():
@@ -37,7 +60,7 @@ def _install_fake_haddock(monkeypatch):
 
     Returns the (libclust, libontology, clustfcc) modules.
     """
-    import sitecustomize
+    sitecustomize = _load_repo_sitecustomize()
 
     haddock = types.ModuleType("haddock")
     libs = types.ModuleType("haddock.libs")
@@ -108,7 +131,7 @@ def _install_fake_haddock(monkeypatch):
 
 def test_sitecustomize_noop_without_haddock():
     """No haddock in the test env: the patcher is a no-op and idempotent."""
-    import sitecustomize
+    sitecustomize = _load_repo_sitecustomize()
 
     sitecustomize._patch_haddock()  # must not raise
     sitecustomize._patch_haddock()  # idempotent
@@ -196,7 +219,7 @@ def test_sitecustomize_patches_before_clustfcc_import(monkeypatch):
     from-import *at import time*, so the libclust patch must be in place
     before _patch_haddock triggers the first clustfcc import. A finder
     simulates that import-time binding."""
-    import sitecustomize
+    sitecustomize = _load_repo_sitecustomize()
 
     haddock = types.ModuleType("haddock")
     libs = types.ModuleType("haddock.libs")

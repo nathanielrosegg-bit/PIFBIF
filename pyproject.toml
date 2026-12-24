@@ -32,6 +32,10 @@ dependencies = [
     "typer>=0.12",
     "pydantic>=2.7",
     "pyyaml>=6.0",
+    # sitecustomize.py's HADDOCK3 clustfcc patch uses numpy at runtime
+    # (mirrors environment.yml; the HADDOCK3 env always has it, this keeps
+    # pyproject-based installs and CI consistent with the conda deployment)
+    "numpy>=1.26",
 ]
 
 [project.urls]
