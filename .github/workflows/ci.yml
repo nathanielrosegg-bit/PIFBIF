@@ -1,8 +1,6 @@
 # CI for PIFBIF.
 #
-# NOTE: this file is inert until the repository is initialized with git
-# (deferred per user request). Once `git init` lands, this workflow runs on
-# push/PR: lint with ruff, then the offline test suite.
+# Runs on every push/PR: lint with ruff, then the offline test suite.
 name: CI
 
 on:
