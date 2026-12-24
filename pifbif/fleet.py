@@ -50,9 +50,11 @@ from pifbif.config import Config
 
 log = logging.getLogger("pifbif.fleet")
 
-# Default interpreter for ``worker-exec``: the pifbif conda env on shared
-# Lustre (present on every cluster node; the system python lacks typer).
-DEFAULT_WORKER_PYTHON = "/lustre/BIF/nobackup/roseg001/miniforge3/envs/pifbif/bin/python"
+# Default interpreter for ``worker-exec``: the pifbif env's python as resolved
+# on the control node. The fleet model assumes the same PIFBIF checkout and
+# conda envs on every node (shared filesystem), so this path exists on the
+# workers too; override per worker with ``python:`` in the fleet: section.
+DEFAULT_WORKER_PYTHON = sys.executable
 
 
 # ---------------------------------------------------------------------------
@@ -103,8 +105,9 @@ class Worker:
         return self.ssh is None
 
     def worker_python(self) -> str:
-        # Local worker: use the invoking interpreter. Remote: the shared
-        # pifbif env on Lustre (system python there lacks typer).
+        # Local worker: use the invoking interpreter. Remote: the control
+        # node's pifbif env python (shared filesystem), overridable per
+        # worker with ``python:``.
         return self.python or (
             sys.executable if worker_is_local(self) else DEFAULT_WORKER_PYTHON
         )
@@ -574,11 +577,11 @@ def _pick_gpu_local() -> int:
 def _ensure_conda_on_path() -> None:
     """Make ``conda`` resolvable on THIS machine (the worker).
 
-    Some workers (e.g. handelsman) do not have conda on their default PATH,
-    so ``conda run -n <env>`` from an adapter step would fail with
-    ``[Errno 2] No such file or directory: 'conda'``. Derive the conda root
-    from the worker's own interpreter (the pifbif conda env) and prepend its
-    ``bin`` dir to PATH. No-op when the interpreter is not inside a conda root.
+    Some workers do not have conda on their default PATH, so ``conda run -n
+    <env>`` from an adapter step would fail with ``[Errno 2] No such file or
+    directory: 'conda'``. Derive the conda root from the worker's own
+    interpreter (the pifbif conda env) and prepend its ``bin`` dir to PATH.
+    No-op when the interpreter is not inside a conda root.
     """
     try:
         exe = Path(sys.executable).resolve()

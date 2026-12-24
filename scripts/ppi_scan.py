@@ -3,8 +3,8 @@
 
 Runs ``run_pplm-ppi.py`` (PPLM plugin) for each pair and records the
 predicted interaction probability (0-1, sigmoid output) plus wall-clock
-time per pair. Designed to run on a CPU-only worker (e.g. handelsman);
-the PPLM_PPI script falls back to CPU when no GPU is available.
+time per pair. Designed to run on a CPU-only worker; the PPLM_PPI script
+falls back to CPU when no GPU is available.
 
 Inputs:  <workdir>/<pdb>_host.fasta, <workdir>/<pdb>_effector.fasta
 Output:  <workdir>/ppi_results.json (incremental, resumable) + stdout log
@@ -22,12 +22,17 @@ import os
 import subprocess
 import sys
 import time
+from pathlib import Path
 
-PPLM_SCRIPT = (
-    "/lustre/BIF/nobackup/roseg001/programs/PIFBIF/"
-    "pifbif/plugins/pplm/source/PPLM/run_pplm-ppi.py"
+# PPLM checkout inside this PIFBIF tree (plugins/pplm/source/PPLM); override
+# with $PIFBIF_PPLM_SCRIPT for an out-of-tree clone.
+PPLM_SCRIPT = os.environ.get(
+    "PIFBIF_PPLM_SCRIPT",
+    str(Path(__file__).resolve().parents[1]
+        / "pifbif" / "plugins" / "pplm" / "source" / "PPLM" / "run_pplm-ppi.py"),
 )
-PPLM_PYTHON = "/lustre/BIF/nobackup/roseg001/miniforge3/envs/PPLM/bin/python"
+# Interpreter of the PPLM conda env (e.g. the env's bin/python).
+PPLM_PYTHON = os.environ.get("PIFBIF_PPLM_PYTHON", "python")
 PER_PAIR_TIMEOUT_S = 7200.0
 
 

@@ -122,4 +122,4 @@ def test_default_hhblits_env_override(tmp_path, monkeypatch):
     assert msa_precompute_mod.default_hhblits() == "/custom/suite/hhblits"
     monkeypatch.delenv("PIFBIF_HH_SUITE")
     assert msa_precompute_mod.default_hhblits() == \
-        "/lustre/BIF/nobackup/roseg001/programs/hh-suite/build/src/hhblits"
+        str(Path.home() / "programs" / "hh-suite" / "build" / "src" / "hhblits")

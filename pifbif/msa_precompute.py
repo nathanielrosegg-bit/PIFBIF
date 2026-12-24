@@ -29,11 +29,11 @@ log = logging.getLogger("pifbif.msa_precompute")
 
 
 def default_hhblits() -> str:
-    """Path of the hhblits binary (PIFBIF_HH_SUITE override, else the
-    shared-Lustre hh-suite build — same default as pplm_contact/config.py)."""
+    """Path of the hhblits binary (``PIFBIF_HH_SUITE`` override, else
+    ``~/programs/hh-suite/build/src``)."""
     suite = os.environ.get(
         "PIFBIF_HH_SUITE",
-        "/lustre/BIF/nobackup/roseg001/programs/hh-suite/build/src")
+        str(Path.home() / "programs" / "hh-suite" / "build" / "src"))
     return str(Path(suite) / "hhblits")
 
 
@@ -42,9 +42,9 @@ def msa_db_prefixes(settings: dict) -> list[str]:
 
     Reads the ``msa_dbs`` list setting (a list of DB prefixes — one HHblits
     run searches all of them via repeated ``-d``). Falls back to the single
-    ``uniref30`` setting (or ``$PIFBIF_UNIREF30``, or the shared-Lustre
-    default) when ``msa_dbs`` is absent or empty, so existing single-DB
-    configurations keep working unchanged.
+    ``uniref30`` setting (or ``$PIFBIF_UNIREF30``, or the
+    ``~/databases/uniclust30`` default) when ``msa_dbs`` is absent or empty,
+    so existing single-DB configurations keep working unchanged.
     """
     dbs = settings.get("msa_dbs")
     if isinstance(dbs, (list, tuple)) and dbs:

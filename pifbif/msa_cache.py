@@ -38,10 +38,10 @@ _RESTYPE_3TO1 = {
     "SER": "S", "THR": "T", "TRP": "W", "TYR": "Y", "VAL": "V",
 }
 
-# PPLM's fallback UniRef30 prefix (pplm_contact/config.py) — used as the
-# cache-key DB identifier when no override is in effect.
-DEFAULT_UNIREF30_PREFIX = (
-    "/lustre/BIF/nobackup/roseg001/databases/uniclust30/UniRef30_2023_02"
+# Default UniRef30 prefix used when no `uniref30` setting / $PIFBIF_UNIREF30
+# override is in effect (HHblits -d fallback for the MSA precompute pass).
+DEFAULT_UNIREF30_PREFIX = str(
+    Path.home() / "databases" / "uniclust30" / "UniRef30_2023_02"
 )
 
 

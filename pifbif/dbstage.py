@@ -22,10 +22,10 @@ import shutil
 import time
 from pathlib import Path
 
-# The default (reference) database basename and the shared-Lustre / local
-# default locations.
+# The default (reference) database basename and the default source/destination
+# locations (override: `pifbif db-stage --source/--dest` or .pifbif.yaml).
 DB_BASENAME = "UniRef30_2023_02"
-DEFAULT_SOURCE = Path("/lustre/BIF/nobackup/roseg001/databases/uniclust30")
+DEFAULT_SOURCE = Path.home() / "databases" / "uniclust30"
 DEFAULT_DEST = Path("/dev/shm/uniref30")
 
 

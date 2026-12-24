@@ -8,8 +8,8 @@ requires_gpu: false
 min_storage_gb: 3.0
 default: true
 install:
-  type: download
-  url: file:///home/gamma/projects/PIFBIF/cache/downloads/signalp6/signalp-6.0i.fast.tar.gz
+  type: manual
+  url: https://services.healthtech.dtu.dk/services/SignalP-6.0/
   python: '3.10'
   size_gb: 3.0
-  notes: 'DTU fast source distribution (code + distilled model); pip install -e. The model must be copied from models/ to signalp/model_weights/ (the archive ships it in models/, the code expects signalp/model_weights/). numpy pinned <2 in the env (torch 1.13.1 is incompatible with numpy 2.x). Runs on CPU (verified); GPU recommended for throughput.'
+  notes: 'DTU portable version 6.0i (fast) — for academic users; obtain from the Software Downloads section of the service page (other users: contact the DTU Health Tech Software Package Manager). Manual steps: extract signalp-6.0i.fast.tar.gz into pifbif/plugins/signalp6/source/, pip install -e, then re-run install (shim). The model must be copied from models/ to signalp/model_weights/ (the archive ships it in models/, the code expects signalp/model_weights/). numpy pinned <2 in the env (torch 1.13.1 is incompatible with numpy 2.x). Runs on CPU (verified); GPU recommended for throughput.'

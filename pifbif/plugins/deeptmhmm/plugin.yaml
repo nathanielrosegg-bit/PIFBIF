@@ -8,9 +8,9 @@ requires_gpu: true
 min_storage_gb: 8.0
 default: false
 install:
-  type: download
-  url: file:///home/gamma/projects/PIFBIF/cache/downloads/deeptmhmm/DeepTMHMM-Academic-License-v1.0.zip
+  type: manual
+  url: https://services.healthtech.dtu.dk/services/DeepTMHMM-1.0/
   env_file: deeptmhmm.yaml
   entry: predict.py
   size_gb: 8.0
-  notes: DTU academic source distribution (predict.py + bundled ESM1b backbone + 5 CV models); env uses modern torch (the pinned torch 1.5.0+cu92 cannot run on CUDA 12); the shim runs predict.py from the source root.
+  notes: 'DTU distribution — free for academic use (commercial server use requires a license from DTU/BioLib); download via the "Download and license" section of the service page. Archive: predict.py + bundled ESM1b backbone + 5 CV models. Manual steps: extract the archive into pifbif/plugins/deeptmhmm/source/, then re-run install (env comes from deeptmhmm.yaml; the shim runs predict.py from the source root). The upstream pinned torch 1.5.0+cu92 cannot run on CUDA 12 — the env file uses modern torch.'

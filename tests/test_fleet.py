@@ -32,11 +32,11 @@ from pifbif.models import ProteinRecord, Query
 
 def test_worker_from_dict():
     w = fleet.Worker.from_dict({
-        "name": "woese", "ssh": None, "cores": 128, "gpus": 2,
+        "name": "node-a", "ssh": None, "cores": 128, "gpus": 2,
         "db_cache": "/dev/shm/uniref30/UniRef30_2021_03", "max_jobs": 4,
         "envs": ["BOLTZ2", "PPLM"],
     })
-    assert w.name == "woese" and w.ssh is None
+    assert w.name == "node-a" and w.ssh is None
     assert w.cores == 128 and w.gpus == 2 and w.max_jobs == 4
     # a single-string db_cache is normalized to a one-element list
     assert w.db_cache == ["/dev/shm/uniref30/UniRef30_2021_03"]
@@ -51,9 +51,9 @@ def test_fleet_config_from_user_settings():
             "scheduler": "capacity",
             "msa_cache_dir": "/x/msa",
             "workers": [
-                {"name": "woese", "ssh": None, "cores": 128, "gpus": 2,
+                {"name": "node-a", "ssh": None, "cores": 128, "gpus": 2,
                  "max_jobs": 4, "envs": ["BOLTZ2"]},
-                {"name": "handelsman", "ssh": "handelsman", "cores": 128,
+                {"name": "node-b", "ssh": "node-b", "cores": 128,
                  "gpus": 0, "max_jobs": 8, "envs": ["BOLTZ2"]},
             ],
         }
@@ -62,7 +62,7 @@ def test_fleet_config_from_user_settings():
     assert len(fc.workers) == 2
     assert fc.scheduler == "capacity"
     assert fc.msa_cache_dir == "/x/msa"
-    assert fc.worker("handelsman").gpus == 0
+    assert fc.worker("node-b").gpus == 0
 
 
 def test_fleet_config_disabled_when_empty():
@@ -100,26 +100,26 @@ def test_fleet_config_from_user_settings_scale():
 
 def test_worker_is_local_by_hostname(monkeypatch):
     import socket
-    monkeypatch.setattr(socket, "gethostname", lambda: "woese.bioinformatics.nl")
-    local = fleet.Worker(name="woese", ssh="woese.bioinformatics.nl")
-    remote = fleet.Worker(name="handelsman", ssh="handelsman")
+    monkeypatch.setattr(socket, "gethostname", lambda: "node-a.example.org")
+    local = fleet.Worker(name="node-a", ssh="node-a.example.org")
+    remote = fleet.Worker(name="node-b", ssh="node-b")
     null_local = fleet.Worker(name="local", ssh=None)
     assert fleet.worker_is_local(local)
     assert not fleet.worker_is_local(remote)
     assert fleet.worker_is_local(null_local)
     # explicit hostname argument wins
-    assert fleet.worker_is_local(remote, hostname="handelsman")
-    assert not fleet.worker_is_local(local, hostname="handelsman")
+    assert fleet.worker_is_local(remote, hostname="node-b")
+    assert not fleet.worker_is_local(local, hostname="node-b")
 
 
 def test_local_worker_resolution(monkeypatch):
     import socket
-    monkeypatch.setattr(socket, "gethostname", lambda: "handelsman")
+    monkeypatch.setattr(socket, "gethostname", lambda: "node-b")
     fc = fleet.FleetConfig(workers=[
-        fleet.Worker(name="woese", ssh="woese.bioinformatics.nl"),
-        fleet.Worker(name="handelsman", ssh="handelsman"),
+        fleet.Worker(name="node-a", ssh="node-a.example.org"),
+        fleet.Worker(name="node-b", ssh="node-b"),
     ])
-    assert fc.local_worker().name == "handelsman"
+    assert fc.local_worker().name == "node-b"
 
 
 # ---------------------------------------------------------------------------
@@ -135,40 +135,40 @@ def test_item_state_init_and_claim(tmp_path):
     items = [fleet.Item("a", "stage"), fleet.Item("b", "msa")]
     st.init(items)
     assert st.pending() == ["a", "b"]
-    assert st.claim("a", "woese") is True
-    assert st.claim("a", "handelsman") is False  # already claimed
-    assert st.claim("b", "handelsman") is True
+    assert st.claim("a", "node-a") is True
+    assert st.claim("a", "node-b") is False  # already claimed
+    assert st.claim("b", "node-b") is True
     entry = st.get("a")
-    assert entry["status"] == "claimed" and entry["worker"] == "woese"
+    assert entry["status"] == "claimed" and entry["worker"] == "node-a"
 
 
 def test_item_state_done_failed(tmp_path):
     st = _state(tmp_path)
     st.init([fleet.Item("a", "stage")])
-    st.claim("a", "woese")
+    st.claim("a", "node-a")
     st.mark_done("a", {"status": "ok"})
     assert st.get("a")["status"] == "done"
     assert st.get("a")["result"] == {"status": "ok"}
     assert st.all_settled()
     # a done item cannot be re-claimed
-    assert st.claim("a", "woese") is False
+    assert st.claim("a", "node-a") is False
 
 
 def test_item_state_failed_reclaimable(tmp_path):
     st = _state(tmp_path)
     st.init([fleet.Item("a", "stage")])
-    st.claim("a", "woese")
+    st.claim("a", "node-a")
     st.mark_failed("a", "boom")
     assert st.get("a")["status"] == "failed"
     # failed items can be re-claimed (requeue)
-    assert st.claim("a", "handelsman") is True
-    assert st.get("a")["worker"] == "handelsman"
+    assert st.claim("a", "node-b") is True
+    assert st.get("a")["worker"] == "node-b"
 
 
 def test_item_state_requeue_stale(tmp_path):
     st = _state(tmp_path)
     st.init([fleet.Item("a", "stage")])
-    st.claim("a", "woese")
+    st.claim("a", "node-a")
     # backdate the claim so it is stale
     data = st._read()
     data["items"]["a"]["claimed_at"] = time.time() - 7200
@@ -178,14 +178,14 @@ def test_item_state_requeue_stale(tmp_path):
     assert st.get("a")["status"] == "pending"
     assert st.get("a")["worker"] is None
     # fresh claims are not requeued
-    st.claim("a", "woese")
+    st.claim("a", "node-a")
     assert st.requeue_stale(timeout=3600) == []
 
 
 def test_item_state_init_idempotent(tmp_path):
     st = _state(tmp_path)
     st.init([fleet.Item("a", "stage")])
-    st.claim("a", "woese")
+    st.claim("a", "node-a")
     st.mark_done("a", {"status": "ok"})
     # re-init must not reset a settled item
     st.init([fleet.Item("a", "stage")])

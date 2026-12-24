@@ -8,8 +8,8 @@ requires_gpu: true
 min_storage_gb: 5.0
 default: true
 install:
-  type: download
-  url: file:///~/PIFBIF/cache/downloads/deeplloc2/deeploc-2.1.All.tar.gz
+  type: manual
+  url: https://services.healthtech.dtu.dk/services/DeepLoc-2.1/
   python: '3.10'
   size_gb: 5.0
-  notes: DTU source distribution (code + all model weights); pip install -e; the post-install hook downloads the ESM1b backbone.
+  notes: 'DTU source distribution (code + all model weights) — download "All" (version 2.1) from the Software Downloads section of the service page. Manual steps: extract deeploc-2.1.All.tar.gz into pifbif/plugins/deeplloc2/source/, pip install -e, then re-run install; the post-install hook downloads the ESM1b backbone.'

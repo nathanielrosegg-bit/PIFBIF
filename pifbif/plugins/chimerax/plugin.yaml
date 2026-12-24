@@ -8,9 +8,9 @@ requires_gpu: false
 min_storage_gb: 1.0
 default: false
 install:
-  type: download
-  url: file:///home/gamma/projects/PIFBIF/cache/downloads/chimerax/ucsf-chimerax_1.12ubuntu24.04_amd64.deb
+  type: manual
+  url: https://www.cgl.ucsf.edu/chimerax/download.html
   entry: bin/ChimeraX
   python: '3.11'
   size_gb: 0.5
-  notes: 'Official 1.12 Ubuntu 24.04 .deb (license-gated download: POST accept + signed redirect; md5 verified against the release manifest). Payload unpacked with dpkg-deb, no system install. Self-contained app tree (bundled python 3.11) in source/; shim execs bin/ChimeraX. PyPI ChimeraX is library-only (Linux wheel yanked); git HEAD is a dev branch requiring python >=3.14.'
+  notes: 'ChimeraX 1.12 Ubuntu 24.04 .deb from UCSF RBVI (license-gated download: accept the terms on the download page, then fetch ucsf-chimerax_1.12ubuntu24.04_amd64.deb). Manual steps: unpack the .deb with dpkg-deb -x into pifbif/plugins/chimerax/source/ (self-contained app tree with bundled python 3.11; no system install), then re-run install to expose the bin/ChimeraX shim. PyPI ChimeraX is library-only (Linux wheel yanked); git HEAD is a dev branch requiring python >=3.14.'
