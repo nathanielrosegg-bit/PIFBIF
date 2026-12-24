@@ -41,8 +41,8 @@ logs each stage, isolates per-entry failures, and makes the run resumable.
 
 ## 2. Where everything lives
 
-All paths are relative to the PIFBIF root
-(`/lustre/BIF/nobackup/roseg001/programs/PIFBIF`):
+All paths are relative to the PIFBIF root (the directory containing
+``pyproject.toml``, referred to below as ``<PIFBIF_ROOT>``):
 
 | Path | What it is |
 |---|---|

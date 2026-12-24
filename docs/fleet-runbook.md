@@ -28,7 +28,7 @@ Every worker needs:
 | The PIFBIF checkout (shared filesystem) | code + `sitecustomize.py` HADDOCK3 patches | same path on all nodes |
 | conda envs `pifbif`, `PPLM`, `BOLTZ2`, `haddock3` | each stage runs in its env | `conda env list` |
 | `conda` reachable on the worker's PATH | the adapter builds `conda run …` | the fleet auto-prepends the conda root derived from the worker python if it is missing |
-| UniRef30 DB reachable (original Lustre path **or** a staged `db_cache`) | contact stage + MSA precompute read it | `pifbif db-stage` then `pifbif fleet-check` |
+| UniRef30 DB reachable (original DB location **or** a staged `db_cache`) | contact stage + MSA precompute read it | `pifbif db-stage` then `pifbif fleet-check` |
 | GPU (for BOLTZ2 items) | BOLTZ2 items request `gpus=1`; a worker with `gpus=0` never gets them | `nvidia-smi` |
 | SSH key from the control node (passwordless) | remote dispatch is `ssh -o BatchMode=yes <worker>` | `ssh <worker> hostname` |
 | Sufficient free cores | HADDOCK3 items request `ncores` cores each | `source /etc/profile.d/Z00-gstat.sh` |
@@ -43,7 +43,7 @@ conda run -n pifbif pifbif db-stage
 This copies the 220 GB UniRef30 DB (all 6 files) to the worker's `db_cache`
 (default `/dev/shm/uniref30`) with per-file size verification and a marker.
 Set the worker's `db_cache` in the `fleet:` section to the staged path; use
-`db_cache: null` to read from the original Lustre location instead.
+`db_cache: null` to read from the original DB location instead.
 
 > Do **not** stage on a `/dev/shm` that is actively cleaned (some nodes wipe
 > it within minutes); verify persistence before relying on it.
@@ -54,18 +54,18 @@ Set the worker's `db_cache` in the `fleet:` section to the staged path; use
 fleet:
   msa_cache_dir: cache/msa        # shared MSA cache (relative to PIFBIF root)
   workers:
-    - name: woese
+    - name: gpu-node
       ssh: null                    # null => this node is the worker when invoked here
       cores: 128
       gpus: 2
       max_jobs: 8
       db_cache: /dev/shm/uniref30/UniRef30_2023_02
-    - name: handelsman
-      ssh: handelsman             # ssh alias / hostname
+    - name: cpu-node
+      ssh: cpu-node               # ssh alias / hostname
       cores: 128
       gpus: 0
       max_jobs: 8
-      db_cache: null              # read the DB from its original Lustre location
+      db_cache: null              # read the DB from its original location
 ```
 
 Locality is hostname-based: a worker is "local" when `ssh: null` **or**

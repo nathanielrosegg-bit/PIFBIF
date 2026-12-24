@@ -23,8 +23,8 @@ There are no interactive steps (BOLTZ2 runs offline; PPLM-Contact and HADDOCK3
 are non-interactive). A run only *succeeds* if the prerequisites below are
 present on the machine.
 
-> Paths below use `<home>` = the user's home on the **current** node
-> (`/lustre/BIF/nobackup/roseg001`). On the new machine, substitute its home.
+> Paths below use `<home>` = the user's home on the **current** node. On the
+> new machine, substitute its home.
 
 ## 1. Prerequisites
 
@@ -62,8 +62,8 @@ Notes:
 ## 3. What to edit on the new machine (one file: `.pifbif.yaml`)
 
 All machine-specific values live in `PIFBIF_ROOT/.pifbif.yaml`. There is no
-hardcoded path to edit in the source anymore (the PPLM contact config reads
-environment variables with Lustre fallbacks).
+hardcoded path to edit in the source anymore (the PPLM contact stage reads
+`PIFBIF_UNIREF30`; set it — or the `uniref30` setting — to your DB location).
 
 ### a. conda-env name overrides
 The manifests use lowercase names (`boltz2`, `pplm`, `haddock3`). If the new
@@ -85,7 +85,7 @@ If the envs are named exactly `boltz2`/`pplm`/`haddock3`, leave this empty.
 The contact stage and MSA precompute read the DB from the `uniref30` setting
 (injected as the `PIFBIF_UNIREF30` env var). It is the ffindex **prefix** —
 the 6 `.ffdata`/`.ffindex` files must sit in that directory (flat layout).
-Default is the Lustre location; for a fast local copy, stage it first:
+Default is `~/databases/uniclust30`; for a fast local copy, stage it first:
 
 ```bash
 conda run -n pifbif pifbif db-stage            # copy the 220 GB DB to the worker's db_cache
@@ -93,7 +93,7 @@ conda run -n pifbif pifbif db-stage            # copy the 220 GB DB to the worke
 
 Then point the worker at it in the `fleet:` section (see §5) or set
 `uniref30` in `.pifbif.yaml`. `db_cache: null` falls back to reading the DB
-from its original Lustre location.
+from its original location.
 
 ## 4. The run command (match your GPU count)
 
