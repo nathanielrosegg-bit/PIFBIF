@@ -29,6 +29,8 @@ from typer.testing import CliRunner
 
 import pifbif.adapter as adapter_mod
 import pifbif.pipelines as pipelines_mod
+import pifbif.plugins.install as install_mod
+import pifbif.runner as runner_mod
 from pifbif.cli import app
 from pifbif.config import Config
 from pifbif.http import HttpClient
@@ -438,6 +440,9 @@ def test_run_real_pipeline1_ok(real_project, monkeypatch):
     _install_fake_execute_real(monkeypatch, cmds)
     _fake_urlretrieve(monkeypatch)
     monkeypatch.setattr(pipelines_mod, "is_installed", lambda p, config=None: True)
+    # fully provisioned machine: the envs exist (boltz2 is conda+git-url, so
+    # env-only auto-create would refuse it — this test simulates a real install)
+    monkeypatch.setattr(runner_mod, "conda_env_exists", lambda env: True)
 
     result = run_pipeline("pipeline1", rec, cfg, HttpClient(cfg), _registry(cfg))
     assert result.status == "ok"
@@ -485,6 +490,8 @@ def test_cli_run_real_pipeline1_set(real_project, monkeypatch):
     _install_fake_execute_real(monkeypatch, cmds)
     _fake_urlretrieve(monkeypatch)
     monkeypatch.setattr(pipelines_mod, "is_installed", lambda p, config=None: True)
+    # fully provisioned machine: the envs exist (see test_run_real_pipeline1_ok)
+    monkeypatch.setattr(runner_mod, "conda_env_exists", lambda env: True)
 
     result = runner.invoke(
         app, ["run", "pipeline1", RECORD_ID, "--set", "recycling_steps=5"]
@@ -493,6 +500,107 @@ def test_cli_run_real_pipeline1_set(real_project, monkeypatch):
     # --set recycling_steps=5 beat the adapter default (3)
     boltz_cmd = cmds[0]
     assert boltz_cmd[boltz_cmd.index("--recycling_steps") + 1] == "5"
+
+
+# ---------------------------------------------------------------------------
+# Run-time conda env auto-create (P2) for external steps
+# ---------------------------------------------------------------------------
+
+def _record_install_run(monkeypatch, ok: bool = True) -> list[list[str]]:
+    """Replace ``install_mod._run`` with a recorder; return the command log."""
+    cmds: list[list[str]] = []
+
+    def fake_run(cmd, notes, ctx=None, timeout=3600, cwd=None):
+        cmds.append(list(cmd))
+        notes.append("running: " + " ".join(cmd))
+        return ok
+
+    monkeypatch.setattr(install_mod, "_run", fake_run)
+    return cmds
+
+
+def test_pipeline_auto_creates_missing_envs(project, monkeypatch):
+    """External steps with missing envs provision them (env-only) before running."""
+    cfg = Config.load()
+    rec = _make_record(project)
+    adapter_cmds: list[list[str]] = []
+    _install_fake_execute(monkeypatch, adapter_cmds)
+    install_cmds = _record_install_run(monkeypatch)
+    result = run_pipeline(
+        "pipeline1", rec, cfg, HttpClient(cfg), _registry(cfg),
+        overrides={"ligand": "1ABC"},
+    )
+    assert result.status == "ok"
+    # both demo envs were auto-created (minimal python envs: no install spec)
+    created = {c[c.index("-n") + 1] for c in install_cmds if c[:2] == ["conda", "create"]}
+    assert {"demo_a_env", "demo_b_env"} <= created
+    # ...and the pipeline still ran both adapter steps
+    assert len(adapter_cmds) == 2
+
+
+def test_pipeline_env_missing_when_auto_create_disabled(project, monkeypatch):
+    (project / ".pifbif.yaml").write_text("auto_create_envs: false\n")
+    cfg = Config.load()
+    rec = _make_record(project)
+    adapter_cmds: list[list[str]] = []
+    _install_fake_execute(monkeypatch, adapter_cmds)
+    install_cmds = _record_install_run(monkeypatch)
+    result = run_pipeline(
+        "pipeline1", rec, cfg, HttpClient(cfg), _registry(cfg),
+        overrides={"ligand": "1ABC"},
+    )
+    assert result.status == "error"
+    assert result.failed_step == "demo_a"
+    assert "conda env 'demo_a_env' not found" in result.steps[0].error
+    assert install_cmds == []  # nothing provisioned
+    assert adapter_cmds == []  # nothing executed
+
+
+def test_pipeline_per_plugin_auto_create_setting(project, monkeypatch):
+    """plugins.<name>.auto_create_envs beats the top-level setting."""
+    (project / ".pifbif.yaml").write_text(
+        "auto_create_envs: true\nplugins:\n  demo_a:\n    auto_create_envs: false\n"
+    )
+    cfg = Config.load()
+    rec = _make_record(project)
+    adapter_cmds: list[list[str]] = []
+    _install_fake_execute(monkeypatch, adapter_cmds)
+    install_cmds = _record_install_run(monkeypatch)
+    result = run_pipeline(
+        "pipeline1", rec, cfg, HttpClient(cfg), _registry(cfg),
+        overrides={"ligand": "1ABC"},
+    )
+    assert result.status == "error"
+    assert result.failed_step == "demo_a"  # demo_a opted out; demo_b never ran
+    assert install_cmds == []
+
+
+def test_cli_run_no_auto_create_env(project, monkeypatch):
+    _make_record(project)
+    adapter_cmds: list[list[str]] = []
+    _install_fake_execute(monkeypatch, adapter_cmds)
+    install_cmds = _record_install_run(monkeypatch)
+    result = runner.invoke(
+        app, ["run", "pipeline1", RECORD_ID, "--set", "ligand=1ABC",
+              "--no-auto-create-env"]
+    )
+    assert result.exit_code == 1
+    assert "failed at step: demo_a" in result.output
+    assert install_cmds == []
+
+
+def test_cli_run_auto_create_env_overrides_config_off(project, monkeypatch):
+    (project / ".pifbif.yaml").write_text("auto_create_envs: false\n")
+    _make_record(project)
+    adapter_cmds: list[list[str]] = []
+    _install_fake_execute(monkeypatch, adapter_cmds)
+    install_cmds = _record_install_run(monkeypatch)
+    result = runner.invoke(
+        app, ["run", "pipeline1", RECORD_ID, "--set", "ligand=1ABC", "--auto-create-env"]
+    )
+    assert result.exit_code == 0, result.output
+    created = {c[c.index("-n") + 1] for c in install_cmds if c[:2] == ["conda", "create"]}
+    assert {"demo_a_env", "demo_b_env"} <= created
 
 
 # ---------------------------------------------------------------------------

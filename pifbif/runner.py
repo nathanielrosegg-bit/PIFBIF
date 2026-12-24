@@ -25,6 +25,7 @@ import os
 import shutil
 import subprocess
 import time
+from datetime import UTC, datetime
 from pathlib import Path
 
 from pifbif import adapter
@@ -117,15 +118,90 @@ def conda_env_exists(env_name: str) -> bool:
     return ok
 
 
+def invalidate_env_cache(env_name: str | None = None) -> None:
+    """Drop cached ``conda_env_exists`` results (call after env create/remove).
+
+    ``None`` clears the whole cache; otherwise only ``env_name``'s entry.
+    """
+    if env_name is None:
+        _ENV_EXISTS_CACHE.clear()
+    else:
+        _ENV_EXISTS_CACHE.pop(env_name, None)
+
+
+def ensure_run_env(
+    plugin: BasePlugin,
+    env: str,
+    config: Config,
+    log_: logging.Logger,
+    auto_create: bool | None = None,
+) -> str | None:
+    """Make sure an external plugin's conda env exists before a run.
+
+    Returns ``None`` when the env is present or was auto-created, else the
+    reason the run must be skipped (``PluginRunner.preflight``) or failed
+    (pipeline external steps).
+
+    Auto-create (P2) provisions the env from the plugin's install spec via
+    ``install.ensure_plugin_env`` — env only: no source clones, no archive
+    downloads, no install marker (specs that need those are rejected with a
+    ``pifbif plugins install`` pointer). Command output is captured to
+    ``cache/logs/<plugin>-autoenv-<ts>.log``.
+
+    ``auto_create``: explicit per-invocation choice (the CLI
+    ``--no-auto-create-env`` flag); ``None`` defers to the config
+    (``plugins.<name>.auto_create_envs`` > top-level ``auto_create_envs`` >
+    default on).
+    """
+    if conda_env_exists(env):
+        return None
+    if auto_create is None:
+        auto_create = config.auto_create_envs(plugin.name)
+    if not auto_create:
+        return f"conda env '{env}' not found"
+    try:
+        from pifbif.plugins.install import ensure_plugin_env
+    except Exception as exc:  # pragma: no cover - defensive import
+        return f"conda env '{env}' not found (auto-create unavailable: {exc})"
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    log_path = config.cache_dir / "logs" / f"{plugin.name}-autoenv-{stamp}.log"
+    log_.info(
+        "auto-creating conda env '%s' for plugin '%s' (may take several "
+        "minutes; log: %s)", env, plugin.name, log_path,
+    )
+    try:
+        ok, notes = ensure_plugin_env(plugin, env, log_path=log_path)
+    except Exception as exc:  # noqa: BLE001 - auto-create must never be fatal
+        ok, notes = False, [f"auto-create error: {exc}"]
+    # The env may exist now (success) or partially (failure): drop any stale
+    # cached probe so later checks see reality.
+    invalidate_env_cache(env)
+    if ok:
+        log_.info("conda env '%s' ready (plugin '%s')", env, plugin.name)
+        return None
+    detail = next(
+        (n for n in reversed(notes) if "failed" in n or "needs" in n),
+        notes[-1] if notes else "unknown error",
+    )
+    return f"conda env '{env}' not found (auto-create failed: {detail})"
+
+
 # ---------------------------------------------------------------------------
 # Runner
 # ---------------------------------------------------------------------------
 
 class PluginRunner:
-    def __init__(self, config: Config, http: HttpClient, log_: logging.Logger | None = None):
+    def __init__(
+        self, config: Config, http: HttpClient, log_: logging.Logger | None = None,
+        auto_create_env: bool | None = None,
+    ):
         self.config = config
         self.http = http
         self.log = log_ or log
+        # Per-invocation auto-create override (CLI --auto-create-env /
+        # --no-auto-create-env). None -> the config decides
+        # (Config.auto_create_envs); default on.
+        self.auto_create_env = auto_create_env
 
     # -- preflight -------------------------------------------------------------
 
@@ -150,8 +226,16 @@ class PluginRunner:
             free = free_disk_gb(ctx.cache_dir.parent)
             if free < plugin.min_storage_gb:
                 return f"insufficient disk ({free:.1f} GB free < {plugin.min_storage_gb} GB)"
-        if plugin.is_external and not conda_env_exists(self.env_name(plugin)):
-            return f"conda env '{self.env_name(plugin)}' not found"
+        if plugin.is_external:
+            # GPU/disk gates ran above: never provision an env on a machine
+            # that cannot run the tool. Auto-create is env-only (see
+            # ensure_run_env); a skip reason means the run cannot proceed.
+            reason = ensure_run_env(
+                plugin, self.env_name(plugin), self.config, self.log,
+                auto_create=self.auto_create_env,
+            )
+            if reason is not None:
+                return reason
         return None
 
     # -- execution ---------------------------------------------------------------

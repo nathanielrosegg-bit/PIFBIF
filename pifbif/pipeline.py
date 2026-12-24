@@ -163,6 +163,11 @@ class Pipeline:
         ``batch_id`` is set when the query resolves to more than one record
         (a batch manifest is written to ``cache/records/batches/``).
         """
+        # Bulk annotation path: never provision conda envs mid-gather (heavy
+        # predictors are skipped + recorded when their env is missing, as
+        # before run-time auto-create existed). Provision explicitly with
+        # `pifbif plugins install <name>` or a single `pifbif run <plugin>`.
+        self.runner.auto_create_env = False
         qtype, qvalue = classify_query(query)
         q = Query(type=qtype, value=qvalue, organism=organism)
         selected = self._select(plugins, exclude)

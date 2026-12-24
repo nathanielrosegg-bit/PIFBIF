@@ -610,6 +610,12 @@ def run(
         help="Setting override key=value (repeatable); applies to pipeline steps "
              "and, for adapter-based plugins, to their settings",
     ),
+    auto_create_env: bool | None = typer.Option(
+        None, "--auto-create-env/--no-auto-create-env",
+        help="Auto-create a missing plugin conda env at run time (env-only: no "
+             "clones/downloads). Default: .pifbif.yaml 'auto_create_envs' / "
+             "'plugins.<name>.auto_create_envs' (on unless disabled)",
+    ),
 ) -> None:
     """Run a pipeline or a single installed plugin on a record."""
     config = _load_config()
@@ -639,6 +645,7 @@ def run(
                 result = pipelines_mod.run_batch_pipeline(
                     name, records, pipe.config, pipe.http, pipe.registry,
                     overrides=overrides, batch_id=batch.get("batch_id", run_id),
+                    auto_create_env=auto_create_env,
                 )
             except (pipelines_mod.PipelineError, AdapterError) as exc:
                 raise typer.Exit(f"pipeline {name!r} failed: {exc}") from exc
@@ -649,7 +656,8 @@ def run(
         rec = _load_record(config, run_id)
         try:
             result = pipelines_mod.run_pipeline(
-                name, rec, pipe.config, pipe.http, pipe.registry, overrides=overrides
+                name, rec, pipe.config, pipe.http, pipe.registry, overrides=overrides,
+                auto_create_env=auto_create_env,
             )
         except (pipelines_mod.PipelineError, AdapterError) as exc:
             raise typer.Exit(f"pipeline {name!r} failed: {exc}") from exc
@@ -672,6 +680,7 @@ def run(
         settings=pipe.config.user_plugin_settings(name),
         overrides=overrides,
     )
+    pipe.runner.auto_create_env = auto_create_env
     result = pipe.runner.run(plugin, rec, ctx)
     d = pipe.config.cache_dir / "records" / rec.record_id
     d.mkdir(parents=True, exist_ok=True)

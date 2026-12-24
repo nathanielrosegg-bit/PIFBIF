@@ -39,7 +39,7 @@ USER_SETTINGS_FILE = ".pifbif.yaml"
 # Per-plugin keys in ``.pifbif.yaml`` that are NOT adapter settings. They are
 # consumed elsewhere (at plugin construction) and must not leak into the
 # adapter's settings stack (where they would warn as unknown settings).
-RESERVED_PLUGIN_KEYS = ("conda_env",)
+RESERVED_PLUGIN_KEYS = ("conda_env", "auto_create_envs")
 
 
 def _load_user_settings(root: Path) -> dict:
@@ -238,6 +238,28 @@ class Config:
         """
         env = self._raw_plugin_settings(name).get("conda_env")
         return env if isinstance(env, str) and env else None
+
+    def auto_create_envs(self, name: str | None = None) -> bool:
+        """Whether a missing plugin conda env may be auto-created at run time.
+
+        Resolution (highest precedence first):
+
+        1. ``plugins.<name>.auto_create_envs`` in ``.pifbif.yaml`` (per-plugin,
+           e.g. opt out of the multi-GB BOLTZ2 stack);
+        2. top-level ``auto_create_envs`` in ``.pifbif.yaml`` (global);
+        3. default: ``True``.
+
+        The CLI ``--no-auto-create-env`` flag overrides per invocation (see
+        ``PluginRunner.auto_create_env``). Non-boolean values are ignored.
+        """
+        if name is not None:
+            val = self._raw_plugin_settings(name).get("auto_create_envs")
+            if isinstance(val, bool):
+                return val
+        val = self.user_settings.get("auto_create_envs")
+        if isinstance(val, bool):
+            return val
+        return True
 
     def plugin_enabled(self, name: str) -> bool:
         """Whether a named optional source is usable with the current config."""

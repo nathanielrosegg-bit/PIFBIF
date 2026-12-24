@@ -72,7 +72,7 @@ from pifbif.locks import RunLock, RunLockError
 from pifbif.models import ProteinRecord, ProvenanceEntry
 from pifbif.plugins.base import PluginContext
 from pifbif.plugins.install import is_installed
-from pifbif.runner import PluginRunner
+from pifbif.runner import PluginRunner, ensure_run_env
 
 log = logging.getLogger("pifbif.pipelines")
 
@@ -315,17 +315,22 @@ def run_pipeline(
     http,
     registry,
     overrides: dict[str, Any] | None = None,
+    auto_create_env: bool | None = None,
 ) -> PipelineResult:
     """Run a named pipeline on a record. Stops at the first failing step.
 
     The definition is validated fail-fast (``PipelineError``) before any step
     runs. The record is saved on both success and failure, so partial
     in-process work and provenance from earlier steps are never lost.
+
+    ``auto_create_env``: explicit per-invocation override for run-time conda
+    env auto-create (the CLI ``--no-auto-create-env`` flag); ``None`` defers
+    to the config (see ``runner.ensure_run_env``).
     """
     spec = load_pipeline(name, config)
     overrides = overrides or {}
     validate_pipeline(name, spec, registry, record, overrides)
-    runner = PluginRunner(config, http)
+    runner = PluginRunner(config, http, auto_create_env=auto_create_env)
 
     steps: list[StepResult] = []
     upstream: dict[str, dict] = {}  # keyed by step alias
@@ -344,6 +349,18 @@ def run_pipeline(
                        f"run `pifbif plugins install {plugin.name}` first")
                 steps.append(StepResult(plugin=plugin.name, alias=alias,
                                         status="error", error=err))
+                _save_record(config, record)
+                return PipelineResult(name=name, status="error", steps=steps,
+                                      failed_step=alias)
+            # Run-time env provisioning (P2): external steps go straight to
+            # the adapter (bypassing PluginRunner.preflight), so gate the
+            # conda env here too — auto-create it when missing + enabled.
+            env = config.conda_env_override(plugin.name) or plugin.conda_env
+            reason = ensure_run_env(plugin, env, config, log,
+                                    auto_create=auto_create_env)
+            if reason is not None:
+                steps.append(StepResult(plugin=plugin.name, alias=alias,
+                                        status="error", error=reason))
                 _save_record(config, record)
                 return PipelineResult(name=name, status="error", steps=steps,
                                       failed_step=alias)
@@ -428,6 +445,7 @@ def run_batch_pipeline(
     registry,
     overrides: dict[str, Any] | None = None,
     batch_id: str | None = None,
+    auto_create_env: bool | None = None,
 ) -> PipelineResult:
     """Run a batch pipeline (``batch: true``) over a set of records.
 
@@ -436,7 +454,8 @@ def run_batch_pipeline(
     sequentially and the pipeline stops at the first non-``ok`` step. All
     records are saved on both success and failure. ``batch_id`` (from the
     gather batch manifest) is exposed to steps via ``ctx.settings['batch_id']``
-    when provided.
+    when provided. ``auto_create_env`` is the per-invocation run-time conda
+    env auto-create override (see ``run_pipeline``).
     """
     spec = load_pipeline(name, config)
     if not spec.get("batch"):
@@ -447,7 +466,7 @@ def run_batch_pipeline(
         raise PipelineError(f"pipeline {name!r}: empty batch")
     overrides = overrides or {}
     validate_batch_pipeline(name, spec, registry, overrides)
-    runner = PluginRunner(config, http)
+    runner = PluginRunner(config, http, auto_create_env=auto_create_env)
 
     steps: list[StepResult] = []
     anchor = records[0]

@@ -26,6 +26,7 @@ from pifbif.config import Config
 from pifbif.plugins import ExternalPlugin, default_registry
 from pifbif.plugins.base import InstallSpec, PluginKind, PluginManifest
 from pifbif.plugins.install import (
+    ensure_plugin_env,
     install_plugin,
     is_installed,
     read_marker,
@@ -936,3 +937,131 @@ def test_all_manifests_are_standardized(isolated_dirs):
             f"{name} has no install source (url, packages or pip)"
         )
         assert m.install.size_gb > 0, name
+
+
+# ---------------------------------------------------------------------------
+# ensure_plugin_env: run-time env auto-create (P2) — env-only scope
+# ---------------------------------------------------------------------------
+
+def _recording_run(monkeypatch, ok: bool = True) -> list[list[str]]:
+    """Replace the faked ``_run`` with a recorder; return the command log."""
+    cmds: list[list[str]] = []
+
+    def fake_run(cmd, notes, ctx=None, timeout=3600, cwd=None):
+        cmds.append(list(cmd))
+        notes.append("running: " + " ".join(cmd))
+        return ok
+
+    monkeypatch.setattr(install_mod, "_run", fake_run)
+    return cmds
+
+
+def test_ensure_plugin_env_refuses_source_provisioning(tmp_path, isolated_dirs):
+    """git/download types and conda+git-url specs need `plugins install`."""
+    for name, spec in (
+        ("scope_git", InstallSpec(type="git", url="https://example.com/g.git")),
+        ("scope_dl", InstallSpec(type="download", url="https://example.com/x.tgz")),
+        ("scope_boltz", InstallSpec(type="conda", url="https://example.com/boltz.git")),
+    ):
+        plugin = make_plugin(tmp_path, name, spec)
+        ok, notes = ensure_plugin_env(plugin)
+        assert ok is False, name
+        assert f"pifbif plugins install {name}" in notes[0], name
+
+
+def test_ensure_plugin_env_conda_packages(tmp_path, isolated_dirs, monkeypatch):
+    cmds = _recording_run(monkeypatch)
+    plugin = make_plugin(tmp_path, "cpack", InstallSpec(
+        type="conda", packages=["seqkit", "openjdk"],
+        channels=["bioconda", "conda-forge"],
+    ))
+    ok, notes = ensure_plugin_env(plugin)
+    assert ok
+    assert ["conda", "create", "-n", "cpack", "-c", "bioconda", "-c", "conda-forge",
+            "seqkit", "openjdk"] in cmds
+    assert any("created conda env 'cpack'" in n for n in notes)
+    assert read_marker(plugin) is None  # env-only: no install marker written
+
+
+def test_ensure_plugin_env_env_file(tmp_path, isolated_dirs, monkeypatch):
+    cmds = _recording_run(monkeypatch)
+    plugin = make_plugin(tmp_path, "cfile", InstallSpec(
+        type="conda", env_file="environment.yml",
+    ))
+    (plugin.plugin_dir / "environment.yml").write_text("name: cfile\n")
+    ok, notes = ensure_plugin_env(plugin)
+    assert ok
+    assert ["conda", "env", "create", "-n", "cfile", "-f",
+            str(plugin.plugin_dir / "environment.yml")] in cmds
+    assert any("created conda env 'cfile' from" in n for n in notes)
+
+
+def test_ensure_plugin_env_env_file_missing(tmp_path, isolated_dirs, monkeypatch):
+    _recording_run(monkeypatch)
+    plugin = make_plugin(tmp_path, "cmiss", InstallSpec(type="conda", env_file="nope.yml"))
+    ok, notes = ensure_plugin_env(plugin)
+    assert ok is False
+    assert any("env file 'nope.yml' not found" in n for n in notes)
+
+
+def test_ensure_plugin_env_minimal_python(tmp_path, isolated_dirs, monkeypatch):
+    cmds = _recording_run(monkeypatch)
+    plugin = make_plugin(tmp_path, "cmin", InstallSpec(type="conda", python="3.12"))
+    ok, _ = ensure_plugin_env(plugin)
+    assert ok
+    assert ["conda", "create", "-n", "cmin", "-c", "conda-forge", "python=3.12", "pip"] in cmds
+
+
+def test_ensure_plugin_env_pip_type(tmp_path, isolated_dirs, monkeypatch):
+    cmds = _recording_run(monkeypatch)
+    plugin = make_plugin(tmp_path, "cpip", InstallSpec(
+        type="pip", python="3.10", pip=["haddock3"],
+    ))
+    ok, notes = ensure_plugin_env(plugin)
+    assert ok
+    assert ["conda", "create", "-n", "cpip", "-c", "conda-forge", "python=3.10", "pip"] in cmds
+    assert ["conda", "run", "-n", "cpip", "pip", "install", "haddock3"] in cmds
+    assert any("pip install haddock3 completed" in n for n in notes)
+
+
+def test_ensure_plugin_env_existing_env_gets_packages(tmp_path, isolated_dirs, monkeypatch):
+    monkeypatch.setattr(install_mod, "conda_env_exists", lambda env: True)
+    cmds = _recording_run(monkeypatch)
+    plugin = make_plugin(tmp_path, "cex", InstallSpec(type="conda", packages=["pkg"]))
+    ok, notes = ensure_plugin_env(plugin)
+    assert ok
+    assert any("already present" in n for n in notes)
+    assert ["conda", "install", "-n", "cex", "-y", "pkg"] in cmds
+    assert not any(c[:2] == ["conda", "create"] for c in cmds)
+
+
+def test_ensure_plugin_env_env_name_override(tmp_path, isolated_dirs, monkeypatch):
+    cmds = _recording_run(monkeypatch)
+    plugin = make_plugin(tmp_path, "covr", InstallSpec(type="conda"))
+    ok, _ = ensure_plugin_env(plugin, "custom_env")
+    assert ok
+    assert any(c[:4] == ["conda", "create", "-n", "custom_env"] for c in cmds)
+
+
+def test_ensure_plugin_env_manual_notes_remaining_steps(tmp_path, isolated_dirs, monkeypatch):
+    _recording_run(monkeypatch)
+    plugin = make_plugin(tmp_path, "cman", InstallSpec(type="manual"))
+    ok, notes = ensure_plugin_env(plugin)
+    assert ok
+    assert any("manual plugin: env created" in n for n in notes)
+
+
+def test_ensure_plugin_env_log_capture(tmp_path, isolated_dirs, monkeypatch):
+    """ctx.log receives the captured command output (the runner passes a log path)."""
+    def fake_run(cmd, notes, ctx=None, timeout=3600, cwd=None):
+        install_mod._append_log(ctx.log, cmd, "fake output\n", None)
+        return True
+
+    monkeypatch.setattr(install_mod, "_run", fake_run)
+    plugin = make_plugin(tmp_path, "clog", InstallSpec(type="conda"))
+    log = tmp_path / "autoenv.log"
+    ok, _ = ensure_plugin_env(plugin, log_path=log)
+    assert ok
+    text = log.read_text()
+    assert "$ conda create -n clog" in text
+    assert "fake output" in text

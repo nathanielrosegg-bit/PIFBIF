@@ -10,9 +10,10 @@ One test per plugin, covering the full install lifecycle offline:
    listed as not installed -> ``pifbif run <name> <record>`` is refused ->
    ``pifbif plugins install <name>`` writes the install marker (no conda env
    is created in tests) -> the plugin's CLI flag opens up: ``pifbif run
-   <name> <record>`` now executes (skipped by preflight: no conda env) and
-   the plugin is listed as installed -> ``pifbif plugins uninstall <name>``
-   removes the marker.
+   <name> <record> --no-auto-create-env`` now executes (skipped by preflight:
+   env missing, run-time auto-create explicitly off to keep the suite
+   offline) and the plugin is listed as installed -> ``pifbif plugins
+   uninstall <name>`` removes the marker.
 
 The install marker lives in the repo's plugin dir; a shared autouse fixture
 (tests/conftest.py) removes leftover markers before every test and fakes
@@ -89,8 +90,11 @@ def test_plugin_install_lifecycle(name, isolated_dirs, monkeypatch):
         assert res.exit_code == 0, res.output
         assert is_installed(p)
 
-        # 4. CLI flag now available: run executes (skipped: no conda env)
-        res = runner.invoke(app, ["run", name, "P00533"])
+        # 4. CLI flag now available: run executes (skipped: no conda env;
+        #    --no-auto-create-env keeps the offline guarantee — without it the
+        #    env check would trigger run-time auto-creation for conda/manual
+        #    specs and the run would proceed to the missing command)
+        res = runner.invoke(app, ["run", name, "P00533", "--no-auto-create-env"])
         assert res.exit_code == 0, res.output
         assert f"{name}: skipped" in res.output
 

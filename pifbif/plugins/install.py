@@ -251,41 +251,47 @@ def _create_env(plugin: BasePlugin, notes: list[str], ctx: _RunCtx) -> bool:
 
 
 def _install_packages(
-    plugin: BasePlugin, spec: InstallSpec, notes: list[str], ctx: _RunCtx
+    plugin: BasePlugin, spec: InstallSpec, notes: list[str], ctx: _RunCtx,
+    env_name: str | None = None,
 ) -> None:
     """Install declared conda ``packages`` into the plugin env (best-effort).
 
     Called after every env-creation path so ``packages``/``channels`` work
     for all install types, not just ``conda`` (e.g. ``openjdk`` for a JVM
     tool installed from a git repo). Idempotent: a no-op when the packages
-    are already present.
+    are already present. ``env_name`` overrides the manifest env (the
+    runner's per-machine ``plugins.<name>.conda_env`` override).
     """
     if not spec.packages:
         return
-    cmd = ["conda", "install", "-n", plugin.conda_env, "-y"]
+    env = env_name or plugin.conda_env
+    cmd = ["conda", "install", "-n", env, "-y"]
     for ch in spec.channels:
         cmd += ["-c", ch]
     cmd += list(spec.packages)
     ok = _run(cmd, notes, ctx)
     notes.append(
-        f"installed {', '.join(spec.packages)} into '{plugin.conda_env}'"
+        f"installed {', '.join(spec.packages)} into '{env}'"
         if ok
-        else f"conda install of {', '.join(spec.packages)} into '{plugin.conda_env}' failed"
+        else f"conda install of {', '.join(spec.packages)} into '{env}' failed"
     )
 
 
 def _install_pip(
-    plugin: BasePlugin, spec: InstallSpec, notes: list[str], ctx: _RunCtx
+    plugin: BasePlugin, spec: InstallSpec, notes: list[str], ctx: _RunCtx,
+    env_name: str | None = None,
 ) -> None:
     """Install declared pip requirements into the plugin env (best-effort).
 
     Called after every env-creation path so ``pip`` works for all install
     types (e.g. ``haddock3`` from PyPI). Idempotent: pip is a no-op when the
-    requirements are already satisfied.
+    requirements are already satisfied. ``env_name`` overrides the manifest
+    env (the runner's per-machine ``plugins.<name>.conda_env`` override).
     """
     if not spec.pip:
         return
-    cmd = ["conda", "run", "-n", plugin.conda_env, "pip", "install", *spec.pip]
+    env = env_name or plugin.conda_env
+    cmd = ["conda", "run", "-n", env, "pip", "install", *spec.pip]
     ok = _run(cmd, notes, ctx, timeout=7200)
     notes.append(
         f"pip install {' '.join(spec.pip)} completed"
@@ -432,67 +438,117 @@ def _provision_git(
 
 
 def _ensure_env(
-    plugin: BasePlugin, spec: InstallSpec, notes: list[str], ctx: _RunCtx
+    plugin: BasePlugin, spec: InstallSpec, notes: list[str], ctx: _RunCtx,
+    env_name: str | None = None,
 ) -> bool:
     """Create the plugin's conda env from the declared stack.
 
     ``packages`` + ``channels`` first, then ``env_file`` (plugin dir), else a
     minimal python env (``spec.python`` or 3.11, with pip). Used by the
     ``conda`` and ``pip`` install types. Declared ``packages`` are also
-    installed into a pre-existing env. Returns True when the env exists
-    afterwards.
+    installed into a pre-existing env. ``env_name`` overrides the manifest
+    env (the runner's per-machine ``plugins.<name>.conda_env`` override).
+    Returns True when the env exists afterwards.
     """
-    if conda_env_exists(plugin.conda_env):
-        notes.append(f"conda env '{plugin.conda_env}' already present")
-        _install_packages(plugin, spec, notes, ctx)
+    env = env_name or plugin.conda_env
+    if conda_env_exists(env):
+        notes.append(f"conda env '{env}' already present")
+        _install_packages(plugin, spec, notes, ctx, env_name=env)
         return True
     if spec.packages:
-        cmd = ["conda", "create", "-n", plugin.conda_env]
+        cmd = ["conda", "create", "-n", env]
         for ch in spec.channels:
             cmd += ["-c", ch]
         cmd += list(spec.packages)
         ok = _run(cmd, notes, ctx)
         notes.append(
-            f"created conda env '{plugin.conda_env}' with {', '.join(spec.packages)}"
+            f"created conda env '{env}' with {', '.join(spec.packages)}"
             if ok
-            else f"conda env create failed for '{plugin.conda_env}'"
+            else f"conda env create failed for '{env}'"
         )
         return ok
     if spec.env_file:
         env_file = plugin.plugin_dir / spec.env_file
         if env_file.exists():
             ok = _run(
-                ["conda", "env", "create", "-n", plugin.conda_env, "-f", str(env_file)],
+                ["conda", "env", "create", "-n", env, "-f", str(env_file)],
                 notes,
                 ctx,
             )
             notes.append(
-                f"created conda env '{plugin.conda_env}' from {env_file}"
+                f"created conda env '{env}' from {env_file}"
                 if ok
                 else f"conda env create failed from {env_file}"
             )
             if ok:
-                _install_packages(plugin, spec, notes, ctx)
+                _install_packages(plugin, spec, notes, ctx, env_name=env)
             return ok
         notes.append(f"env file '{spec.env_file}' not found; marker only")
         return False
     py = spec.python or "3.11"
     ok = _run(
         [
-            "conda", "create", "-n", plugin.conda_env,
+            "conda", "create", "-n", env,
             "-c", "conda-forge", f"python={py}", "pip",
         ],
         notes,
         ctx,
     )
     notes.append(
-        f"created minimal conda env '{plugin.conda_env}' (python {py})"
+        f"created minimal conda env '{env}' (python {py})"
         if ok
-        else f"minimal conda env create failed for '{plugin.conda_env}'"
+        else f"minimal conda env create failed for '{env}'"
     )
     if ok:
-        _install_packages(plugin, spec, notes, ctx)
+        _install_packages(plugin, spec, notes, ctx, env_name=env)
     return ok
+
+
+def ensure_plugin_env(
+    plugin: BasePlugin,
+    env_name: str | None = None,
+    *,
+    stream: bool = False,
+    log_path: Path | None = None,
+) -> tuple[bool, list[str]]:
+    """Create the plugin's conda env from its install spec (run-time auto-create).
+
+    Env-only scope: creates the env from ``packages``/``channels`` →
+    ``env_file`` → a minimal python env, then installs the declared conda
+    ``packages`` and ``pip`` requirements into it. It never clones sources,
+    fetches archives, or writes the install marker — specs that need those
+    (``git``/``download`` types, or ``conda`` with a git ``url``, e.g. the
+    BOLTZ2 env+tool split) are rejected here so the caller can point the
+    user at ``pifbif plugins install <name>`` instead.
+
+    ``env_name`` overrides the manifest env (the runner's per-machine
+    ``plugins.<name>.conda_env`` override). Returns ``(ok, notes)``; never
+    raises. ``log_path`` receives the captured command output (the runner
+    passes a ``cache/logs/<name>-autoenv-<ts>.log`` path).
+    """
+    spec = plugin.manifest().install or InstallSpec()
+    if spec.type in ("git", "download"):
+        return False, [
+            f"install type '{spec.type}' needs source provisioning; "
+            f"run `pifbif plugins install {plugin.name}`"
+        ]
+    if spec.type == "conda" and spec.url:
+        return False, [
+            "conda spec with a git url needs the tool clone; "
+            f"run `pifbif plugins install {plugin.name}`"
+        ]
+    notes: list[str] = []
+    ctx = _RunCtx(stream=stream, log=log_path)
+    env = env_name or plugin.conda_env
+    ok = _ensure_env(plugin, spec, notes, ctx, env_name=env)
+    if ok:
+        _install_pip(plugin, spec, notes, ctx, env_name=env)
+        if spec.type == "manual":
+            notes.append(
+                "manual plugin: env created; remaining steps are up to the user "
+                "(see plugin.yaml install notes)"
+            )
+    return ok, notes
 
 
 def _provision_conda(

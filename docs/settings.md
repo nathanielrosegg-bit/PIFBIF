@@ -33,9 +33,10 @@ plugins:
     scoring: yes
 ```
 
-Only `plugins.<name>` mappings are read; anything else in the file is
-ignored. An absent, unreadable, or malformed file is treated as empty
-(the run proceeds on the layers below it).
+Only `plugins.<name>` mappings and the reserved top-level `auto_create_envs`
+key are read (see below); anything else in the file is ignored. An absent,
+unreadable, or malformed file is treated as empty (the run proceeds on the
+layers below it).
 
 Load it programmatically via `Config`:
 
@@ -44,6 +45,48 @@ cfg = Config.load()
 cfg.user_settings                 # full parsed file ({} if absent)
 cfg.user_plugin_settings("boltz2")  # -> {"devices": "cuda", "recycling_steps": 3}
 ```
+
+## Reserved keys: `conda_env` and `auto_create_envs`
+
+Two keys are PIFBIF settings, not tool settings — they are never passed
+through to a plugin's argv:
+
+| Key | Scope | Effect |
+|-----|-------|--------|
+| `plugins.<name>.conda_env` | per-plugin | Overrides the manifest's conda env name for this machine (e.g. `BOLTZ2` vs `boltz2`) |
+| `auto_create_envs` | top-level, and per-plugin via `plugins.<name>.auto_create_envs` | Whether a missing plugin env may be auto-created at run time |
+
+```yaml
+auto_create_envs: false      # global opt-out
+plugins:
+  boltz2:
+    conda_env: BOLTZ2        # machine-specific env name
+    auto_create_envs: false  # ...except for the multi-GB BOLTZ2 stack
+```
+
+### Run-time env auto-create
+
+When an external plugin's conda env is missing, `pifbif run` (single plugin
+or pipeline step) can create it from the plugin's install spec before
+running — **env-only**: declared `packages`/`channels` → `env_file` → a
+minimal python env, plus any declared `pip` requirements. It never clones
+sources, downloads archives, or writes the install marker; specs that need
+source provisioning (git/download types, or a conda spec with a git `url`,
+e.g. BOLTZ2) are refused with a pointer to `pifbif plugins install <name>`.
+
+Resolution (highest precedence first):
+
+1. `--auto-create-env` / `--no-auto-create-env` on `pifbif run` (per invocation);
+2. `plugins.<name>.auto_create_envs` in `.pifbif.yaml`;
+3. top-level `auto_create_envs` in `.pifbif.yaml`;
+4. default: **on**.
+
+Creation output is captured to `cache/logs/<plugin>-autoenv-<timestamp>.log`.
+The GPU and disk preflight checks run *before* auto-create, so an env is
+never provisioned on a machine that cannot run the tool. The bulk
+`pifbif gather` path never auto-creates (heavy predictors are skipped and
+recorded, as before); provision those explicitly with `pifbif plugins
+install`.
 
 ## How each execution path consumes the stack
 

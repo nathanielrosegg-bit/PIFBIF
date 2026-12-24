@@ -131,9 +131,13 @@ ProteinRecord
 - **Runner:** in-process if the plugin runs in the main env; otherwise a
   subprocess via `conda run -n <env> <command>`, inputs from `cache/`, outputs to
   `cache/`, provenance recorded (exact command, env fingerprint, plugin version).
-- **Conda envs:** use the named env if present; otherwise offer **auto-create**
-  and **report compatibility** (python version, NVIDIA vs AMD GPU, CUDA/ROCm)
-  before/during creation.
+- **Conda envs:** use the named env if present; otherwise **auto-create** it
+  at run time — env-only (declared packages/channels → `env_file` → minimal
+  python env, plus pip requirements; specs needing clones/downloads defer to
+  `pifbif plugins install`) — gated by the reserved `auto_create_envs`
+  settings and `--no-auto-create-env`, with the GPU/disk preflight checks
+  running first and creation output captured to `cache/logs/`. Compatibility
+  is reported (python version, NVIDIA vs AMD GPU, CUDA/ROCm).
 - **Artifact passing:** a plugin's output files are tracked in
   `record.artifacts` and consumable by downstream plugins (enables the heavy
   chain).

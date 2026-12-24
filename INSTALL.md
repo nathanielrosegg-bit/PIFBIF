@@ -101,6 +101,22 @@ plugins:
     conda_env: boltz_rocm7
 ```
 
+The same file controls **run-time env auto-create**: when an external
+plugin's conda env is missing, `pifbif run` can create it from the install
+spec — env-only (declared packages/`env_file`/minimal python + pip
+requirements; no clones, downloads or install markers; git/download-type
+specs defer to `pifbif plugins install`). It is on by default; disable it
+globally or per-plugin with the reserved `auto_create_envs` key (or per
+invocation with `--no-auto-create-env`). The bulk `pifbif gather` path never
+provisions envs mid-run. Details: [docs/settings.md](docs/settings.md).
+
+```yaml
+auto_create_envs: false
+plugins:
+  boltz2:
+    auto_create_envs: false   # opt out of the multi-GB BOLTZ2 stack
+```
+
 The same file declares the optional multi-server `fleet:` section — see
 [docs/fleet-runbook.md](docs/fleet-runbook.md).
 

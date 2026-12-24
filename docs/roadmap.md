@@ -9,7 +9,7 @@
 |---|---|---|
 | P0 | Packaging + skeleton (`pyproject.toml`, `environment.yml`, `__init__.py`, CLI) | ✅ |
 | P1 | Data model (pydantic) + serialization — incl. `structures`, `structural_homologs`, `artifacts`, provenance | ✅ |
-| P2 | HTTP client + caching + `BasePlugin` + registry + manifest + conda-env handling (compatibility ✅, auto-create ⬜) | 🚧 |
+| P2 | HTTP client + caching + `BasePlugin` + registry + manifest + conda-env handling (compatibility ✅, run-time auto-create ✅) | ✅ |
 | P3 | Sources: UniProt(+CDS, toggleable) → InterPro → Pfam → STRING → KEGG → BRENDA | ✅ |
 | P4 | Analysis (light) + sequencing stats (FASTA ✅ / FASTQ ⬜) | 🚧 |
 | P5 | Exports: json, md, fasta, csv | ✅ |
@@ -33,9 +33,15 @@ defined in `pipelines/structure-chain.yaml` once the heavy plugins land).
 - P0–P1 and P3–P6 are built and covered by offline tests (`pytest tests/`):
   `tests/test_models.py` (data model) and `tests/test_plugin.py` (plugin
   discovery + CLI command smoke tests with a mocked UniProt anchor).
-- P2 works for in-process and external (conda-env) plugins: preflight
-  checks, `conda run` subprocess contract, env fingerprinting. Auto-create
-  of missing envs is the outstanding piece.
+- P2 is complete for in-process and external (conda-env) plugins: preflight
+  checks, `conda run` subprocess contract, env fingerprinting, and run-time
+  auto-create of missing envs (`install.ensure_plugin_env` /
+  `runner.ensure_run_env`): env-only provisioning from the install spec
+  (no clones/downloads/marker), GPU+disk gates first, config
+  (`auto_create_envs`, per-plugin) + `--no-auto-create-env` control, logs in
+  `cache/logs/`. `pifbif gather` never provisions mid-run. Tests:
+  `tests/test_auto_create_env.py`, `tests/test_install.py`. See
+  [`settings.md`](settings.md).
 - P4/P7: FASTA input and sequence/DNA stats work; FASTQ (input + stats) is
   the remaining gap.
 - P8 is complete: 16 external plugin manifests
