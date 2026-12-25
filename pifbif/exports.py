@@ -114,10 +114,24 @@ def export_markdown(record: ProteinRecord, out_dir: Path) -> Path:
             lines.append(f"\n… and {len(r.domains) - 50} more")
         lines.append("")
 
+    if r.topology:
+        lines.append("## Membrane topology")
+        lines.append("| kind | side | start | end | description |")
+        lines.append("|---|---|---|---|---|")
+        for t in r.topology[:20]:
+            lines.append(
+                f"| {t.kind} | {t.side or '?'} | {t.start or '?'} | {t.end or '?'} | {t.description or ''} |"
+            )
+        lines.append("")
+
     if r.ptms:
         lines.append("## PTMs")
         for p in r.ptms[:20]:
-            lines.append(f"- {p.type}: {p.description or ''}")
+            pos = f" @{p.position}" if p.position else ""
+            cites = f" [PMID: {', '.join(p.pmids)}]" if p.pmids else ""
+            if not p.pmids and p.evidence:
+                cites = f" [{', '.join(p.evidence[:2])}]"  # non-citation provenance
+            lines.append(f"- {p.type}{pos}: {p.description or ''}{cites}")
         lines.append("")
 
     if r.variants:
@@ -288,7 +302,9 @@ def export_csv(record: ProteinRecord, out_dir: Path) -> Path:
         for d in r.domains:
             writer.writerow(["domain", d.id, f"{d.name}|{d.start or ''}-{d.end or ''}|{d.database}|{d.evalue if d.evalue is not None else ''}"])
         for p in r.ptms:
-            writer.writerow(["ptm", p.type, p.description or ""])
+            writer.writerow(["ptm", p.type, f"{p.position or ''}|{p.description or ''}|{','.join(p.pmids)}|{','.join(p.evidence)}"])
+        for t in r.topology:
+            writer.writerow(["topology", t.kind, f"{t.start or ''}-{t.end or ''}|{t.side or ''}|{t.description or ''}"])
         for v in r.variants:
             writer.writerow(["variant", v.position or "", v.description or ""])
         for d in r.disease:

@@ -143,6 +143,21 @@ class Ptm(BaseModel):
     type: str
     description: str | None = None
     position: str | None = None
+    pmids: list[str] = Field(default_factory=list)  # literature citations (PubMed evidence)
+    evidence: list[str] = Field(default_factory=list)  # ECO codes / xrefs when not citation-backed
+    source: str = "uniprot"
+    fetched_at: datetime | None = None
+
+
+class Topology(BaseModel):
+    """Membrane topology region (UniProt Transmembrane / Topological domain /
+    Intramembrane features; 1-based inclusive)."""
+
+    start: int | None = None
+    end: int | None = None
+    kind: str  # transmembrane | topological_domain | intramembrane
+    side: str | None = None  # normalized: extracellular | cytoplasmic | lumen | periplasmic
+    description: str | None = None  # raw UniProt description ("Helical", "Extracellular")
     source: str = "uniprot"
     fetched_at: datetime | None = None
 
@@ -436,6 +451,7 @@ class ProteinRecord(BaseModel):
     subcellular_location: list[SubcellularLocation] = Field(default_factory=list)
     domains: list[Domain] = Field(default_factory=list)
     ptms: list[Ptm] = Field(default_factory=list)
+    topology: list[Topology] = Field(default_factory=list)
     variants: list[Variant] = Field(default_factory=list)
     disease: list[Disease] = Field(default_factory=list)
     interactions: list[Interaction] = Field(default_factory=list)

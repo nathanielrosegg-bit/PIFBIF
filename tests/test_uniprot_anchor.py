@@ -72,7 +72,10 @@ LIVE_ENTRY = {
                     "evidences": [{"evidenceCode": "ECO:0000269", "source": "PubMed",
                                    "id": "11025664"}]}]},
         {"commentType": "SUBCELLULAR LOCATION", "texts": [{"value": "Nucleus; cytoplasm."}]},
-        {"commentType": "PTM", "texts": [{"value": "Phosphorylated."}]},
+        {"commentType": "PTM",
+         "texts": [{"value": "Phosphorylated.",
+                    "evidences": [{"evidenceCode": "ECO:0000269", "source": "PubMed",
+                                   "id": "9999999"}]}]},
         # live DISEASE shape: structured "disease" object, NO top-level texts
         {"commentType": "DISEASE",
          "disease": {"diseaseId": "Li-Fraumeni syndrome", "diseaseAccession": "DI-00519",
@@ -87,6 +90,24 @@ LIVE_ENTRY = {
          "location": {"start": {"value": 175, "modifier": "EXACT"},
                       "end": {"value": 175, "modifier": "EXACT"}},
          "description": "in a sporadic cancer; R175H", "featureId": "VAR_044543"},
+        # topology + structured PTMs (CRK28-style shapes, verified live 2026-12)
+        {"type": "Topological domain",
+         "location": {"start": {"value": 25}, "end": {"value": 288}},
+         "description": "Extracellular"},
+        {"type": "Transmembrane",
+         "location": {"start": {"value": 289}, "end": {"value": 309}},
+         "description": "Helical"},
+        {"type": "Topological domain",
+         "location": {"start": {"value": 310}, "end": {"value": 683}},
+         "description": "Cytoplasmic"},
+        {"type": "Modified residue",
+         "location": {"start": {"value": 434}, "end": {"value": 434}},
+         "description": "Phosphotyrosine",
+         "evidences": [{"evidenceCode": "ECO:0000250", "source": "UniProtKB", "id": "O48814"},
+                       {"evidenceCode": "ECO:0000269", "source": "PubMed", "id": "12345678"}]},
+        {"type": "Glycosylation",
+         "location": {"start": {"value": 30}, "end": {"value": 30}},
+         "description": "N-linked (GlcNAc...) asparagine"},
     ],
 }
 
@@ -115,6 +136,7 @@ def test_apply_entry_live_shape(isolated_dirs):
     assert rec.subcellular_location[0].location == "Nucleus; cytoplasm."
     assert rec.localization.standard == "Nucleus; cytoplasm."
     assert rec.ptms[0].description == "Phosphorylated."
+    assert rec.ptms[0].pmids == ["9999999"]  # comment-text evidence citation
     assert rec.disease[0].name == "Li-Fraumeni syndrome"
     assert rec.disease[0].id == "DI-00519"
     assert "predisposition" in (rec.disease[0].description or "")
@@ -125,6 +147,25 @@ def test_apply_entry_live_shape(isolated_dirs):
     assert len(rec.variants) == 1
     assert rec.variants[0].position == "175"
     assert rec.variants[0].type == "Natural variant"
+    # membrane topology (Transmembrane / Topological domain features)
+    assert len(rec.topology) == 3
+    tm = next(t for t in rec.topology if t.kind == "transmembrane")
+    assert tm.start == 289 and tm.end == 309
+    assert tm.description == "Helical" and tm.side is None
+    ext = next(t for t in rec.topology if t.side == "extracellular")
+    assert ext.kind == "topological_domain"
+    assert ext.start == 25 and ext.end == 288
+    cyt = next(t for t in rec.topology if t.side == "cytoplasmic")
+    assert cyt.kind == "topological_domain"
+    assert cyt.start == 310 and cyt.end == 683
+    # structured PTMs (Modified residue / Glycosylation) with citations
+    by_pos = {p.position: p for p in rec.ptms if p.position}
+    assert by_pos["434"].type == "modified residue"
+    assert by_pos["434"].description == "Phosphotyrosine"
+    assert by_pos["434"].pmids == ["12345678"]  # PubMed only; similarity xref is not a citation
+    assert "ECO:0000250:UniProtKB:O48814" in by_pos["434"].evidence
+    assert by_pos["30"].type == "glycosylation"
+    assert by_pos["30"].description == "N-linked (GlcNAc...) asparagine"
 
 
 def test_apply_entry_unreviewed_tier(isolated_dirs):

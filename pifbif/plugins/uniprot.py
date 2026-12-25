@@ -27,6 +27,7 @@ from pifbif.models import (
     Ptm,
     Reference,
     SubcellularLocation,
+    Topology,
     Variant,
 )
 from pifbif.ncbi import NcbiClient
@@ -65,6 +66,14 @@ SEARCH_FIELDS = [
     "ft_conflict",
     "ft_lipid",
     "ft_strand",
+    # topology + PTM features (verified requestable 2026-12; the fields=
+    # allowlist silently filters features, so omitting these dropped the
+    # Transmembrane/Topological-domain/Modified-residue/Glycosylation data)
+    "ft_transmem",
+    "ft_topo_dom",
+    "ft_intramem",
+    "ft_mod_res",
+    "ft_carbohyd",
 ]
 
 
@@ -202,6 +211,63 @@ def _go_from_xrefs(entry: dict[str, Any]) -> list[tuple[str, str | None, str | N
     return out
 
 
+# UniProt feature type -> Topology.kind
+TOPOLOGY_KIND = {
+    "TRANSMEMBRANE": "transmembrane",
+    "TOPOLOGICAL DOMAIN": "topological_domain",
+    "INTRAMEMBRANE": "intramembrane",
+}
+
+# Feature/comment types that carry per-residue PTM information
+PTM_FEATURE_TYPES = ("MODIFIED RESIDUE", "GLYCOSYLATION")
+
+
+def _side(description: str | None) -> str | None:
+    """Normalize a topological-domain description ("Extracellular",
+    "Cytoplasmic", ...) to a machine-readable side label."""
+    d = (description or "").lower()
+    if "extracellular" in d:
+        return "extracellular"
+    if "cytoplas" in d or "cytosol" in d:
+        return "cytoplasmic"
+    if "lumen" in d:
+        return "lumen"
+    if "periplas" in d:
+        return "periplasmic"
+    return None
+
+
+def _evidence_pmids(obj: dict[str, Any]) -> list[str]:
+    """PubMed citation ids from a feature/text ``evidences`` list.
+
+    Non-PubMed evidence (e.g. ECO:0000250 sequence similarity -> another
+    UniProtKB entry) is prediction provenance, not a citation, and is skipped.
+    """
+    out: list[str] = []
+    for ev in obj.get("evidences") or []:
+        if ev.get("source") == "PubMed" and ev.get("id"):
+            pmid = str(ev["id"])
+            if pmid not in out:
+                out.append(pmid)
+    return out
+
+
+def _evidence_labels(obj: dict[str, Any]) -> list[str]:
+    """Human-readable provenance for non-citation evidence (ECO codes and
+    their targets, e.g. ``ECO:0000250:UniProtKB:O48814``)."""
+    out: list[str] = []
+    for ev in obj.get("evidences") or []:
+        code = ev.get("evidenceCode") or ""
+        src = ev.get("source")
+        idv = ev.get("id")
+        parts = [p for p in (code, src, idv) if p]
+        if parts:
+            label = ":".join(str(p) for p in parts)
+            if label not in out:
+                out.append(label)
+    return out
+
+
 def apply_entry(record, entry: dict[str, Any], ctx: PluginContext) -> None:
     """Fill the record from one UniProt search entry."""
     now = ctx.http.now()
@@ -297,8 +363,22 @@ def apply_entry(record, entry: dict[str, Any], ctx: PluginContext) -> None:
                     SubcellularLocation(location=text, source="uniprot", fetched_at=now)
                 )
         elif ctype == "PTM":
-            for text in texts:
-                record.ptms.append(Ptm(type="ptm", description=text, source="uniprot", fetched_at=now))
+            # iterate the text objects (not the pre-extracted strings) so each
+            # PTM keeps its evidence PMIDs as citations
+            for tobj in comment.get("texts") or []:
+                text = tobj.get("value") or tobj.get("text")
+                if not text:
+                    continue
+                record.ptms.append(
+                    Ptm(
+                        type="ptm",
+                        description=text,
+                        pmids=_evidence_pmids(tobj),
+                        evidence=_evidence_labels(tobj),
+                        source="uniprot",
+                        fetched_at=now,
+                    )
+                )
         elif ctype == "DISEASE":
             # live shape carries a structured "disease" object and NO top-level
             # texts (note.texts is boilerplate); legacy fixtures used texts only
@@ -344,6 +424,30 @@ def apply_entry(record, entry: dict[str, Any], ctx: PluginContext) -> None:
                     position=str(start) if start is not None else None,
                     type=ftype or "variant",
                     description=desc_text,
+                    source="uniprot",
+                    fetched_at=now,
+                )
+            )
+        elif fkey in TOPOLOGY_KIND:
+            record.topology.append(
+                Topology(
+                    start=start,
+                    end=end,
+                    kind=TOPOLOGY_KIND[fkey],
+                    side=_side(desc_text),
+                    description=desc_text,
+                    source="uniprot",
+                    fetched_at=now,
+                )
+            )
+        elif fkey in PTM_FEATURE_TYPES:
+            record.ptms.append(
+                Ptm(
+                    type=ftype.lower(),
+                    description=desc_text,
+                    position=str(start) if start is not None else None,
+                    pmids=_evidence_pmids(feature),
+                    evidence=_evidence_labels(feature),
                     source="uniprot",
                     fetched_at=now,
                 )
