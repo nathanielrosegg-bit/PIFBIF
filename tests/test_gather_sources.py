@@ -180,6 +180,18 @@ def test_pdb_no_results(isolated_dirs):
     assert rec.pdb_entries == []
 
 
+def test_pdb_204_empty_body_is_not_error(isolated_dirs):
+    # RCSB returns HTTP 204 No Content (empty body) for zero-match queries;
+    # the plugin must degrade cleanly instead of raising JSONDecodeError.
+    result, rec = _run(
+        PdbPlugin(), _record(),
+        [("search.rcsb.org", FakeResponse(204, b""))],
+    )
+    assert result.status == "ok"
+    assert result.data["pdb_total"] == 0
+    assert rec.pdb_entries == []
+
+
 # ---------------------------------------------------------------------------
 # pdbe
 # ---------------------------------------------------------------------------

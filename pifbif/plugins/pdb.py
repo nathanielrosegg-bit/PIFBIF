@@ -38,7 +38,13 @@ def search_pdb(ctx: PluginContext, acc: str, rows: int) -> tuple[int, list[dict[
         "return_type": "entry",
         "request_options": {"paginate": {"start": 0, "rows": rows}},
     }
-    payload = json.loads(ctx.http.post_json(cfg.search_url, body))
+    raw = ctx.http.post_json(cfg.search_url, body)
+    # RCSB answers HTTP 204 No Content with an EMPTY body when the query
+    # matches zero entries; json.loads(b"") would raise JSONDecodeError.
+    # Treat it exactly like a valid {"total_count": 0} response.
+    if not raw or not raw.strip():
+        return 0, []
+    payload = json.loads(raw)
     return int(payload.get("total_count") or 0), list(payload.get("result_set") or [])
 
 
