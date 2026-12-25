@@ -26,7 +26,7 @@ def _utcnow() -> datetime:
 class Query(BaseModel):
     """The user's original query, verbatim."""
 
-    type: Literal["accession", "gene", "organism", "file"]
+    type: Literal["accession", "gene", "organism", "file", "ncbi_protein"]
     value: str
     organism: str | None = None  # taxon id or scientific name
 
@@ -62,6 +62,7 @@ SourceTier = Literal[
     "uniref90",
     "uniref50",
     "uniparc",
+    "ncbi",
     "file",
 ]
 

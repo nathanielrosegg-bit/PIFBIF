@@ -13,8 +13,8 @@ pifbif \- Protein Intelligence For Bioinformatics
 .SH DESCRIPTION
 .B PIFBIF
 is an HPC\-native protein knowledge aggregation and annotation framework.
-It resolves a query (UniProt accession, gene name, organism, proteome, or a
-local FASTA file) into complete, machine\-readable
+It resolves a query (UniProt accession, NCBI RefSeq protein accession, gene
+name, organism, proteome, or a local FASTA file) into complete, machine\-readable
 .B ProteinRecord
 objects by unifying many sources (UniProt, InterPro, Pfam, STRING, KEGG,
 BRENDA, SignalP, EffectorP, ...) with local analyses and heavy predictors
@@ -38,7 +38,8 @@ Heavy work (GPU or >25 GB storage) is run through plugins and pipelines via
 .RI [ \-\-formats\  SPEC ]
 Resolve
 .I QUERY
-(a UniProt accession, gene name, or FASTA file path) into complete protein
+(a UniProt accession, NCBI RefSeq protein accession, gene name, or FASTA file
+path) into complete protein
 knowledge records: sources + analyses + exports.
 .I \-\-organism
 takes an NCBI taxon id or scientific name (for gene queries);

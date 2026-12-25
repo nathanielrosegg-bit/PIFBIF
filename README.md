@@ -12,7 +12,8 @@ diverse protein databases and prediction tools.
 
 The goal is simple:
 
-> Enter a protein accession, gene, organism, or proteome. Receive a complete
+> Enter a protein accession (UniProt or NCBI RefSeq), gene, organism, or
+> proteome. Receive a complete
 > machine-readable protein knowledge record ready for downstream bioinformatics,
 > machine learning, structure prediction, docking, and protein engineering
 > workflows.
@@ -101,8 +102,10 @@ installation and per-machine configuration (`.pifbif.yaml`).
 ## Quickstart
 
 ```bash
-# Gather a complete record for one accession (or gene/organism/FASTA file)
+# Gather a complete record for one accession (or NCBI RefSeq protein,
+# gene/organism/FASTA file)
 pifbif gather P68871                      # human hemoglobin beta
+pifbif gather NP_000509.1                 # NCBI RefSeq -> resolved to UniProtKB
 pifbif gather 9606 --limit 10             # up to 10 records for taxon 9606
 
 # Inspect / export
@@ -124,7 +127,7 @@ Outputs land in `exports/<record_id>/`; all intermediate state lives in
 
 | Command | What it does |
 |---|---|
-| `pifbif gather <query>` | Resolve accession/gene/organism/FASTA into ProteinRecords (+ batch id) |
+| `pifbif gather <query>` | Resolve accession/NCBI-protein/gene/organism/FASTA into ProteinRecords (+ batch id) |
 | `pifbif show <record_id>` | Display a cached record (json/md) |
 | `pifbif export <record_id>` | Export a record (fasta/json/csv/boltz2/pplm/haddock) |
 | `pifbif plugins list/info/install/uninstall/new` | Plugin registry management |

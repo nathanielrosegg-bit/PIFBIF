@@ -150,11 +150,20 @@ ProteinRecord
 ## 5. Query resolution (no hard anchor)
 
 1. Accession-shaped input → direct UniProt entry lookup.
-2. Gene name (+ optional organism) → UniProt search, reviewed first.
-3. Organism / proteome / local file → batch, capped by `--limit` (default **3**,
+2. NCBI RefSeq protein accession (`NP_`/`XP_`/`WP_`/`YP_`/`ZP_`/`AP_`) →
+   identity resolution (`pifbif/resolve.py`): `xref:refseq-<acc>` search first,
+   then the sequence bridge (NCBI efetch → md5 → UniParc `checksum:` →
+   `uniProtKBAccessions`, same-organism reviewed preferred). Unresolved inputs
+   keep the fetched NCBI sequence (tier `ncbi`) — sequence-keyed sources still
+   run, UniProt-keyed ones skip cleanly.
+3. Gene name (+ optional organism) → UniProt search, reviewed first.
+4. FASTA file → anchor on a header-declared accession (`sp|ACC|`/`tr|ACC|`);
+   otherwise sequence md5 → UniParc checksum → UniProtKB fallback.
+5. Organism / proteome → batch, capped by `--limit` (default **3**,
    **0 = all**).
 
-Fallback tiers: **Swiss-Prot → TrEMBL → UniRef90 → UniRef50 → UniParc**. The tier
+Fallback tiers: **Swiss-Prot → TrEMBL → UniRef90 → UniRef50 → UniParc**, plus
+the NCBI-fetched tier for unresolved RefSeq inputs. The tier
 used is recorded in `sequence.source_tier` + provenance. Sources that cannot be
 queried at a low tier are marked `skipped` in provenance — the record still
 stands.

@@ -121,6 +121,12 @@ class UniProtConfig:
 
 
 @dataclass
+class UniparcConfig:
+    base_url: str = "https://rest.uniprot.org"
+    enabled: bool = True  # sequence-identity fallback (UniParc checksum search)
+
+
+@dataclass
 class PfamConfig:
     base_url: str = "https://www.ebi.ac.uk/pfam/api"
     max_hits: int = 50  # cap on family/HMM hits kept per record
@@ -252,6 +258,7 @@ class ChembConfig:
 @dataclass
 class SourcesConfig:
     uniprot: UniProtConfig = field(default_factory=UniProtConfig)
+    uniparc: UniparcConfig = field(default_factory=UniparcConfig)
     interpro: InterproConfig = field(default_factory=InterproConfig)
     pfam: PfamConfig = field(default_factory=PfamConfig)
     string: StringConfig = field(default_factory=StringConfig)

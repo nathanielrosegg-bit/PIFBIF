@@ -79,7 +79,11 @@ def _parse_formats(spec: str) -> tuple[str, ...]:
 
 @app.command()
 def gather(
-    query: str = typer.Argument(..., help="UniProt accession, gene name, or FASTA file path"),
+    query: str = typer.Argument(
+        ...,
+        help="UniProt accession, NCBI RefSeq protein accession (NP_/XP_/WP_/...), "
+        "gene name, or FASTA file path",
+    ),
     organism: str = typer.Option(None, help="NCBI taxon id or scientific name (for gene queries)"),
     limit: int = typer.Option(3, help="Max records to build (0 = all candidates)"),
     plugins: list[str] = typer.Option(None, "--plugins", help="Only run these plugins"),

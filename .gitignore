@@ -1,6 +1,7 @@
 # internal, machine-readable state (never committed)
 cache/
 exports/
+.planning/
 pifbif/plugins/*/installed.json
 
 # third-party tool sources, clones, and weights installed under the plugin

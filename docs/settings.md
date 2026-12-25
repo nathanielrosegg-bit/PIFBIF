@@ -168,8 +168,9 @@ pifbif gather P04637 --exclude kegg --exclude hpa            # all but these
 
 Every source defaults to `enabled` and runs unless excluded. Two are gated by
 config/organism rather than a flag: `brenda` needs `PIFBIF_BRENDA_TOKEN`, and
-`hpa` only runs for human records (taxon 9606). `taxonomy`, `kegg` and
-`uniprot` each carry an `enabled` toggle on `Config.sources`.
+`hpa` only runs for human records (taxon 9606). `taxonomy`, `kegg`, `uniprot`
+and `uniparc` (the sequence-identity fallback used for NCBI/FASTA inputs) each
+carry an `enabled` toggle on `Config.sources`.
 
 **Per-source caps / endpoints** live on the `Config.sources.<name>` dataclass
 (`base_url`, `max_entries`, `max_references`, `max_orthologs`, …) and can be
@@ -193,8 +194,9 @@ cfg.sources.openalex.mailto = "you@example.com"   # OpenAlex polite pool
 | `PIFBIF_BRENDA_TOKEN` | BRENDA API token (enables the `brenda` source) |
 | `PIFBIF_OPENALEX_MAILTO` | e-mail for OpenAlex's polite pool (higher rate limits) |
 
-NCBI-backed sources (`clinvar`, `taxonomy`, and the UniProt anchor's reference
-/ CDS lookups) share one `NcbiClient` throttled to NCBI's key-free
+NCBI-backed calls (`clinvar`, `taxonomy`, the UniProt anchor's reference
+/ CDS lookups, and the NCBI→UniProt resolver's sequence fetch) share one
+`NcbiClient` throttled to NCBI's key-free
 **3 requests/second** limit. A source that fails never aborts the gather: the
 error is recorded in the record's provenance and the run continues (failure
 isolation).

@@ -1,11 +1,19 @@
 """UniProt source plugin (anchor source, toggleable).
 
-Live API reality (verified 2026-09): ``rest.uniprot.org/uniprotkb/entries/<acc>``
-is 404 and the idmapping API is broken — the only working REST surface is
-``/uniprotkb/search`` with a fixed field vocabulary. This plugin builds the
-search query from the record's query type, applies the top hit(s) to the
-record, pulls PubMed metadata for cited PMIDs, and does a best-effort CDS
-lookup via NCBI RefSeq.
+Live API reality (re-verified 2026-12): ``rest.uniprot.org/uniprotkb/entries/<acc>``
+is 404 and the idmapping API is dead (``/idmapping/stream`` -> 404; async
+run/status/results jobs never complete) — the only working REST surface is
+``/uniprotkb/search`` with a fixed field vocabulary. The search response
+carries NO ``reviewed``/``ec``/``go`` keys: review status is ``entryType``
+("UniProtKB reviewed (Swiss-Prot)" / "... unreviewed (TrEMBL)"), EC numbers
+live under ``proteinDescription...ecNumbers``, GO annotations under
+``uniProtKBCrossReferences`` (database=="GO", GoTerm "P:xxx"/"C:xxx"/"F:xxx"),
+comment texts use the ``value`` key, and feature types are title case
+("Domain", "Natural variant"). ``apply_entry`` reads both the live and the
+legacy shapes so cached fixtures keep working. This plugin builds the search
+query from the record's query type, applies the top hit(s) to the record,
+pulls PubMed metadata for cited PMIDs, and does a best-effort CDS lookup via
+NCBI RefSeq.
 """
 
 from __future__ import annotations
@@ -134,10 +142,70 @@ def collect_pmids(entry: dict[str, Any]) -> list[str]:
     return out
 
 
+# GoTerm prefix -> FunctionAnnotation category (same convention as QuickGO's
+# goAspect mapping in plugins/quickgo.py).
+GO_CATEGORY = {"P": "BP", "F": "MF", "C": "CC"}
+
+
+def _is_reviewed(entry: dict[str, Any]) -> bool:
+    """Review status from the live shape (``entryType``), with a fallback for
+    the legacy ``reviewed`` boolean carried by older cached fixtures."""
+    entry_type = str(entry.get("entryType") or "")
+    if entry_type:
+        return "uniprotkb reviewed" in entry_type.lower()
+    return bool(entry.get("reviewed"))
+
+
+def _first_ec(entry: dict[str, Any]) -> str | None:
+    """EC number: legacy top-level ``ec`` list, else the live
+    ``proteinDescription...ecNumbers`` values (recommended, then alternative).
+    """
+    legacy = entry.get("ec") or []
+    if legacy:
+        return str(legacy[0])
+    desc = entry.get("proteinDescription") or {}
+    recommended = desc.get("recommendedName") or {}
+    for ecn in recommended.get("ecNumbers") or []:
+        if ecn.get("value"):
+            return str(ecn["value"])
+    for alt in desc.get("alternativeNames") or []:
+        for ecn in alt.get("ecNumbers") or []:
+            if ecn.get("value"):
+                return str(ecn["value"])
+    return None
+
+
+def _go_from_xrefs(entry: dict[str, Any]) -> list[tuple[str, str | None, str | None]]:
+    """``(go_id, term, category)`` triples from ``uniProtKBCrossReferences``.
+
+    The live search API never returns a top-level ``go`` list; GO annotations
+    are cross-references whose GoTerm property looks like ``"C:centrosome"``
+    (prefix P/C/F -> category BP/CC/MF).
+    """
+    out: list[tuple[str, str | None, str | None]] = []
+    for xref in entry.get("uniProtKBCrossReferences") or []:
+        if xref.get("database") != "GO" or not xref.get("id"):
+            continue
+        term: str | None = None
+        category: str | None = None
+        for prop in xref.get("properties") or []:
+            if prop.get("key") != "GoTerm":
+                continue
+            raw = str(prop.get("value") or "")
+            prefix, sep, name = raw.partition(":")
+            if sep:
+                category = GO_CATEGORY.get(prefix.strip().upper())
+                term = name.strip() or None
+            else:
+                term = raw or None
+        out.append((str(xref["id"]), term, category))
+    return out
+
+
 def apply_entry(record, entry: dict[str, Any], ctx: PluginContext) -> None:
     """Fill the record from one UniProt search entry."""
     now = ctx.http.now()
-    reviewed = bool(entry.get("reviewed"))
+    reviewed = _is_reviewed(entry)
 
     record.accessions.uniprot = entry.get("primaryAccession") or record.accessions.uniprot
     record.accessions.other["uniprot_id"] = str(entry.get("uniProtkbId", ""))
@@ -174,18 +242,36 @@ def apply_entry(record, entry: dict[str, Any], ctx: PluginContext) -> None:
     if seq:
         record.set_sequence(seq, "uniprot_reviewed" if reviewed else "uniprot_unreviewed")
 
-    # EC
-    ec_list = entry.get("ec") or []
-    if ec_list:
-        record.enzyme.ec = str(ec_list[0])
+    # EC (live shape: proteinDescription...ecNumbers; legacy: top-level "ec")
+    ec_value = _first_ec(entry)
+    if ec_value:
+        record.enzyme.ec = ec_value
 
-    # GO annotations
+    # GO annotations: legacy top-level "go" list first, then the live
+    # uniProtKBCrossReferences (database=="GO"); de-duplicated by go_id.
+    seen_go: set[str] = set()
     for go in entry.get("go") or []:
+        go_id = str(go["id"]) if go.get("id") else None
+        if go_id:
+            seen_go.add(go_id)
         record.function.append(
             FunctionAnnotation(
-                go_id=go.get("id"),
+                go_id=go_id,
                 term=go.get("term"),
                 category=go.get("category"),
+                source="uniprot",
+                fetched_at=now,
+            )
+        )
+    for go_id, term, category in _go_from_xrefs(entry):
+        if go_id in seen_go:
+            continue
+        seen_go.add(go_id)
+        record.function.append(
+            FunctionAnnotation(
+                go_id=go_id,
+                term=term,
+                category=category,
                 source="uniprot",
                 fetched_at=now,
             )
@@ -194,9 +280,12 @@ def apply_entry(record, entry: dict[str, Any], ctx: PluginContext) -> None:
     # comments
     for comment in entry.get("comments") or []:
         ctype = comment.get("commentType")
-        texts = [t.get("text") for t in comment.get("texts") or [] if t.get("text")]
-        if not texts:
-            continue
+        # live shape uses "value"; legacy/cached fixtures used "text"
+        texts = [
+            t.get("value") or t.get("text")
+            for t in comment.get("texts") or []
+            if t.get("value") or t.get("text")
+        ]
         if ctype == "FUNCTION":
             for text in texts:
                 record.function.append(
@@ -211,21 +300,36 @@ def apply_entry(record, entry: dict[str, Any], ctx: PluginContext) -> None:
             for text in texts:
                 record.ptms.append(Ptm(type="ptm", description=text, source="uniprot", fetched_at=now))
         elif ctype == "DISEASE":
-            for text in texts:
-                record.disease.append(Disease(name=text, source="uniprot", fetched_at=now))
+            # live shape carries a structured "disease" object and NO top-level
+            # texts (note.texts is boilerplate); legacy fixtures used texts only
+            dis = comment.get("disease") or {}
+            name = dis.get("diseaseId") or (texts[0] if texts else None)
+            if name:
+                record.disease.append(
+                    Disease(
+                        id=dis.get("diseaseAccession"),
+                        name=name,
+                        description=dis.get("description"),
+                        source="uniprot",
+                        fetched_at=now,
+                    )
+                )
 
-    # features
+    # features (live API types are title case: "Domain", "Natural variant";
+    # match case-insensitively so legacy fixtures keep working too)
     for feature in entry.get("features") or []:
-        ftype = feature.get("type")
+        ftype = str(feature.get("type") or "")
+        fkey = ftype.upper()
         loc = feature.get("location") or {}
         start = (loc.get("start") or {}).get("value")
         end = (loc.get("end") or {}).get("value")
         desc_text = feature.get("description")
-        if ftype == "DOMAIN":
+        if fkey == "DOMAIN":
+            label = desc_text or ftype or "domain"
             record.domains.append(
                 Domain(
-                    id=desc_text or "domain",
-                    name=desc_text or "domain",
+                    id=label,
+                    name=label,
                     start=start,
                     end=end,
                     method="uniprot_curated",
@@ -234,9 +338,15 @@ def apply_entry(record, entry: dict[str, Any], ctx: PluginContext) -> None:
                     fetched_at=now,
                 )
             )
-        elif ftype == "VARIANT":
+        elif fkey in ("NATURAL VARIANT", "VARIANT"):
             record.variants.append(
-                Variant(position=str(start), type=ftype, description=desc_text, source="uniprot", fetched_at=now)
+                Variant(
+                    position=str(start) if start is not None else None,
+                    type=ftype or "variant",
+                    description=desc_text,
+                    source="uniprot",
+                    fetched_at=now,
+                )
             )
 
     # standard localization = curated subcellular location (first entry)

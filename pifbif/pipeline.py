@@ -35,6 +35,12 @@ from pifbif.plugins.uniprot import (
     fetch_references,
     search_uniprot,
 )
+from pifbif.resolve import (
+    NCBI_PROTEIN_RE,
+    resolve_ncbi_protein,
+    resolve_sequence,
+    uniprot_acc_from_fasta_header,
+)
 from pifbif.runner import PluginRunner
 
 log = logging.getLogger("pifbif.pipeline")
@@ -43,15 +49,18 @@ FASTA_SUFFIXES = {".fa", ".fasta", ".faa", ".fas"}
 
 
 def classify_query(value: str) -> tuple[str, str]:
-    """Classify a raw CLI query as accession / gene / organism / file.
+    """Classify a raw CLI query as accession / gene / organism / file / ncbi_protein.
 
     All-digit queries are NCBI taxon ids (organism queries, e.g. ``562`` for
     *E. coli*); UniProt accessions always start with a letter, so this never
-    shadows an accession.
+    shadows an accession. RefSeq protein accessions (NP_/XP_/WP_/YP_/ZP_/AP_)
+    are their own type — the identity resolver maps them onto UniProtKB.
     """
     p = Path(value)
     if p.exists() and p.suffix.lower() in FASTA_SUFFIXES:
         return "file", str(p)
+    if NCBI_PROTEIN_RE.fullmatch(value):
+        return "ncbi_protein", value.upper()
     if re.fullmatch(r"[0-9]{1,7}", value):
         return "organism", value
     if re.fullmatch(r"[A-Z][0-9]{5}", value):
@@ -105,11 +114,16 @@ class Pipeline:
     # -- record helpers ---------------------------------------------------------
 
     def _new_record(self, q: Query, index: int) -> ProteinRecord:
-        if q.type == "accession":
+        if q.type in ("accession", "ncbi_protein"):
             rid = q.value
         else:
             base = f"{q.value}_{q.organism or 'unknown'}"
             rid = base if index == 0 else f"{base}_{index}"
+            if q.type == "file":
+                # An absolute FASTA path would escape cache/ and exports/ via
+                # pathlib's absolute-join semantics (base / "/abs/x" == "/abs/x");
+                # slug it into a safe, deterministic record id instead.
+                rid = re.sub(r"[^A-Za-z0-9._-]+", "_", rid).strip("_") or "file_input"
         return ProteinRecord(record_id=rid, query=q)
 
     def _save_record(self, record: ProteinRecord) -> Path:
@@ -175,6 +189,7 @@ class Pipeline:
 
         # --- anchor: UniProt (or file input) --------------------------------
         uniprot_on = "uniprot" in selected and self.config.sources.uniprot.enabled
+        uniparc_on = uniprot_on and self.config.sources.uniparc.enabled
         if qtype == "file":
             header, seq = read_fasta_first(qvalue)
             rec = self._new_record(q, 0)
@@ -182,15 +197,30 @@ class Pipeline:
             if header:
                 rec.gene.primary = header.split()[0]
                 rec.protein_name = " ".join(header.split()[1:]) or None
-            rec.add_provenance(
-                ProvenanceEntry(
-                    source="uniprot",
-                    status="skipped",
-                    error="file input; UniProt search not used",
-                    fetched_at=HttpClient.now(),
+            anchored = False
+            header_acc = uniprot_acc_from_fasta_header(header)
+            if uniprot_on and header_acc:
+                # the header declares a UniProt accession (sp|P68871|...):
+                # the most direct identity signal; UniParc is the fallback
+                anchored = self._anchor_by_accession(rec, header_acc, "fasta_header")
+            if not anchored and uniparc_on and rec.sequence.length:
+                anchored = self._uniparc_file_fallback(rec)
+            if not anchored:
+                rec.add_provenance(
+                    ProvenanceEntry(
+                        source="uniprot",
+                        status="skipped",
+                        error=(
+                            "file input; UniProt search not used"
+                            if not uniparc_on
+                            else "file input; no UniProtKB identity via UniParc"
+                        ),
+                        fetched_at=HttpClient.now(),
+                    )
                 )
-            )
             records.append(rec)
+        elif qtype == "ncbi_protein" and uniprot_on:
+            records.append(self._gather_ncbi_protein(q))
         elif uniprot_on:
             seed = self._new_record(q, 0)
             ctx = PluginContext(self.config, self.http, record=seed)
@@ -219,25 +249,11 @@ class Pipeline:
                 self._save_record(seed)
                 return [seed], None
             n = limit if limit > 0 else len(entries)
+            query_str = build_query(seed)
             for i, entry in enumerate(entries[:n]):
                 rec = self._new_record(q, i)
                 ctx = PluginContext(self.config, self.http, record=rec)
-                apply_entry(rec, entry, ctx)
-                rec.references = fetch_references(entry, ctx)
-                note = fetch_cds(rec, ctx)
-                if rec.accessions.uniprot:
-                    rec.record_id = rec.accessions.uniprot
-                rec.add_provenance(
-                    ProvenanceEntry(
-                        source="uniprot",
-                        status="ok",
-                        version="0.1.0",
-                        url=f"{self.config.sources.uniprot.base_url}/uniprotkb/search",
-                        fetched_at=HttpClient.now(),
-                        error=note,
-                    )
-                )
-                self._save_raw(rec, "uniprot", {"query": build_query(seed), "entry": entry})
+                self._anchor_entry(rec, entry, ctx, query_str=query_str)
                 records.append(rec)
         else:
             rec = self._new_record(q, 0)
@@ -308,3 +324,156 @@ class Pipeline:
             except Exception as exc:
                 log.error("export failed for %s: %s", rec.record_id, exc)
         return records, batch_id
+
+    # -- identity-resolution helpers ------------------------------------------
+
+    def _anchor_entry(
+        self,
+        rec: ProteinRecord,
+        entry: dict[str, Any],
+        ctx: PluginContext,
+        query_str: str,
+        resolution: str | None = None,
+    ) -> None:
+        """Apply one UniProt search entry to ``rec`` (identity, annotations,
+        literature, CDS) and record the anchor provenance."""
+        apply_entry(rec, entry, ctx)
+        rec.references = fetch_references(entry, ctx)
+        note = fetch_cds(rec, ctx)
+        if rec.accessions.uniprot:
+            rec.record_id = rec.accessions.uniprot
+        rec.add_provenance(
+            ProvenanceEntry(
+                source="uniprot",
+                status="ok",
+                version="0.1.0",
+                url=f"{self.config.sources.uniprot.base_url}/uniprotkb/search",
+                fetched_at=HttpClient.now(),
+                error=note,
+            )
+        )
+        if resolution:
+            rec.flags["identity_resolution"] = resolution
+        self._save_raw(rec, "uniprot", {"query": query_str, "entry": entry})
+
+    def _anchor_by_accession(
+        self, rec: ProteinRecord, acc: str, resolution: str
+    ) -> bool:
+        """Search UniProtKB for ``acc`` and anchor ``rec`` on the hit.
+
+        Returns True when the record was anchored; failures record an error
+        provenance entry and leave the record unanchored.
+        """
+        ctx = PluginContext(self.config, self.http, record=rec)
+        query_str = f"accession:{acc}"
+        try:
+            entries = search_uniprot(ctx, query_str, size=1)
+        except Exception as exc:
+            rec.add_provenance(
+                ProvenanceEntry(
+                    source="uniprot", status="error",
+                    error=f"search failed for {acc}: {exc}",
+                    fetched_at=HttpClient.now(),
+                )
+            )
+            return False
+        if not entries:
+            rec.add_provenance(
+                ProvenanceEntry(
+                    source="uniprot", status="error",
+                    error=f"no UniProtKB entry for {acc}",
+                    fetched_at=HttpClient.now(),
+                )
+            )
+            return False
+        self._anchor_entry(rec, entries[0], ctx, query_str=query_str, resolution=resolution)
+        return True
+
+    def _uniparc_file_fallback(self, rec: ProteinRecord) -> bool:
+        """FASTA identity fallback: sequence md5 -> UniParc -> UniProtKB.
+
+        Anchors ``rec`` from the resolved accession when UniParc knows a
+        UniProtKB entry for the exact sequence; otherwise records the UniParc
+        metadata on the record. Returns True when the record was anchored.
+        """
+        ctx = PluginContext(self.config, self.http, record=rec)
+        try:
+            res = resolve_sequence(ctx, rec.sequence.md5)
+        except Exception as exc:
+            rec.add_provenance(
+                ProvenanceEntry(
+                    source="uniparc", status="error",
+                    error=f"checksum search failed: {exc}", fetched_at=HttpClient.now(),
+                )
+            )
+            rec.flags["identity_resolution"] = "none"
+            return False
+        if res.uniparc_id:
+            rec.accessions.other["uniparc"] = res.uniparc_id
+            rec.add_provenance(
+                ProvenanceEntry(
+                    source="uniparc", status="ok",
+                    url=(
+                        f"{self.config.sources.uniparc.base_url}"
+                        f"/uniparc/search?query=checksum:{rec.sequence.md5}"
+                    ),
+                    fetched_at=HttpClient.now(),
+                )
+            )
+        if not res.uniprot:
+            rec.flags["identity_resolution"] = "uniparc_only" if res.uniparc_id else "none"
+            return False
+        return self._anchor_by_accession(rec, res.uniprot, "uniparc_checksum")
+
+    def _gather_ncbi_protein(self, q: Query) -> ProteinRecord:
+        """Resolve an NCBI RefSeq protein accession and anchor (or degrade).
+
+        Resolved -> one record anchored on the UniProtKB accession (the
+        original NCBI accession is kept in ``accessions.refseq`` and
+        ``accessions.other["ncbi_query"]``). Unresolved -> a degraded record
+        that keeps the NCBI-fetched sequence (tier ``ncbi``) plus any UniParc
+        metadata; UniProt-keyed sources skip cleanly and sequence-keyed ones
+        still run.
+        """
+        rec = self._new_record(q, 0)
+        rec.accessions.refseq = q.value
+        rec.accessions.other["ncbi_query"] = q.value
+        ctx = PluginContext(self.config, self.http, record=rec)
+        try:
+            res = resolve_ncbi_protein(ctx, q.value)
+        except Exception as exc:
+            rec.add_provenance(
+                ProvenanceEntry(
+                    source="uniprot", status="error",
+                    error=f"identity resolution failed: {exc}", fetched_at=HttpClient.now(),
+                )
+            )
+            rec.flags["identity_resolution"] = "none"
+            return rec
+        if res.sequence and not rec.sequence.seq:
+            rec.set_sequence(res.sequence, "ncbi")
+        if res.organism and not rec.organism.scientific_name:
+            rec.organism.scientific_name = res.organism
+        if res.uniparc_id:
+            rec.accessions.other["uniparc"] = res.uniparc_id
+            rec.add_provenance(
+                ProvenanceEntry(
+                    source="uniparc", status="ok",
+                    url=f"{self.config.sources.uniparc.base_url}/uniparc/search",
+                    fetched_at=HttpClient.now(),
+                )
+            )
+        if res.uniprot:
+            self._anchor_by_accession(
+                rec, res.uniprot, res.method or "identity_resolution"
+            )
+            return rec
+        rec.flags["identity_resolution"] = "uniparc_only" if res.uniparc_id else "none"
+        rec.add_provenance(
+            ProvenanceEntry(
+                source="uniprot", status="error",
+                error=f"no UniProtKB entry for {q.value} ({res.note or 'unresolved'})",
+                fetched_at=HttpClient.now(),
+            )
+        )
+        return rec

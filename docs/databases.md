@@ -79,7 +79,7 @@ failure isolation. Offline tests live in `tests/test_gather_sources.py`.
 
 | Database | Description | API |
 |---|---|---|
-| UniProt | Canonical protein sequences + curated annotations (function, domains, PTMs, disease, variants). Includes UniRef, UniParc, UniAlign | `https://rest.uniprot.org/` (REST) |
+| UniProt | Canonical protein sequences + curated annotations (function, domains, PTMs, disease, variants). Includes UniRef, UniParc (sequence-identity fallback: md5 checksum → UniProtKB accessions; also bridges NCBI RefSeq inputs), UniAlign | `https://rest.uniprot.org/` (REST) |
 | AlphaFold Protein Structure DB | Predicted 3D structures for ~200M+ proteins | `https://alphafold.ebi.ac.uk/api/` (REST) |
 | RCSB PDB | Experimental 3D structures (X-ray, cryo-EM, NMR) | `https://data.rcsb.org/rest/v1/` (REST) + `https://search.rcsb.org/rcsbsearch/v2/query` (GraphQL) |
 | PDBe (EBI) | PDB + EMDB data with interaction/mapping annotations | `https://www.ebi.ac.uk/pdbe/api/pdbe/` (REST) |
